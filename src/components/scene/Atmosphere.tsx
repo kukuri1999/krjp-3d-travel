@@ -1,12 +1,18 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useMemo, useRef } from 'react';
+import type { RefObject } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
+import type { RootState } from '@react-three/fiber';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { TimeOfDay } from '../../types/trip';
+import { WEATHER_META } from '../../utils/weather';
+import type { WeatherCondition } from '../../utils/weather';
 import { seededRandom } from './Landmarks';
 
 export interface AtmosphereProps {
   timeOfDay: TimeOfDay;
+  /** Weather that tints the light, the sky, the fog and the clouds. Null is the plain, sunlit diorama. */
+  activeWeather?: WeatherCondition | null;
 }
 
 type Direction = [x: number, y: number, z: number];
@@ -67,36 +73,258 @@ const SKY_RADIUS = 400;
 const FOG_NEAR = 95;
 const FOG_FAR = 360;
 
-/**
- * Gradient dome behind everything. Fog and background colors bypass tone mapping, so the dome must too
- * (`toneMapped={false}`), otherwise it would meet the foggy ocean in a visible seam.
- */
-function createSkyDome({ horizon, zenith, glow, sun }: SkyPalette): THREE.BufferGeometry {
-  const geometry = new THREE.SphereGeometry(SKY_RADIUS, 64, 72);
-  const position = geometry.getAttribute('position');
-  const low = new THREE.Color(horizon);
-  const high = new THREE.Color(zenith);
-  const band = new THREE.Color(glow.color);
-  const azimuth = new THREE.Vector2(sun.direction[0], sun.direction[2]).normalize();
-  const color = new THREE.Color();
-  const colors = new Float32Array(position.count * 3);
-  for (let i = 0; i < position.count; i++) {
-    const [x, y, z] = [position.getX(i) / SKY_RADIUS, position.getY(i) / SKY_RADIUS, position.getZ(i) / SKY_RADIUS];
-    color.lerpColors(low, high, THREE.MathUtils.smoothstep(y, 0.04, 0.75));
-    // Starts from nothing at the horizon itself, which has to match the fog.
-    const height = THREE.MathUtils.smoothstep(y, 0, 0.07) * (1 - THREE.MathUtils.smoothstep(y, 0.07, 0.42));
-    const facing = Math.max(0, x * azimuth.x + z * azimuth.y) ** 2;
-    color.lerp(band, height * glow.strength * THREE.MathUtils.lerp(1, facing, glow.towardsSun)).toArray(colors, i * 3);
-  }
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return geometry;
+/* -------------------------------------------------------------------------- */
+/* Weather                                                                     */
+/* -------------------------------------------------------------------------- */
+
+type ByTime<T> = Record<TimeOfDay, T>;
+
+/** How a kind of weather changes a palette. */
+interface WeatherMood {
+  /** Color of the horizon and the fog. */
+  haze: ByTime<string>;
+  /** Share of the sky that is overcast, 0..1. Also hides the setting sun and the stars. */
+  overcast: number;
+  /** Factors on the light of the palette. */
+  sun: number;
+  ambient: number;
+  hemisphere: number;
+  /** Where the fog starts and ends, in multiples of the viewing distance, so that it shows at any zoom. */
+  fog: [near: number, far: number];
+  /** Factor on the size of the clouds. */
+  cover: number;
 }
 
-const SKY_DOMES: Record<TimeOfDay, THREE.BufferGeometry> = {
-  day: createSkyDome(PALETTES.day),
-  sunset: createSkyDome(PALETTES.sunset),
-  night: createSkyDome(PALETTES.night),
+const GREY_HAZE: ByTime<string> = { day: '#c3d3df', sunset: '#d8b2a3', night: '#26385c' };
+
+const WEATHER_MOODS: Record<Exclude<WeatherCondition, 'clear'>, WeatherMood> = {
+  partly_cloudy: { haze: GREY_HAZE, overcast: 0.25, sun: 0.9, ambient: 1.04, hemisphere: 1.02, fog: [0.95, 6], cover: 1.1 },
+  cloudy: { haze: GREY_HAZE, overcast: 0.8, sun: 0.66, ambient: 1.1, hemisphere: 1.04, fog: [0.9, 4.2], cover: 1.28 },
+  fog: {
+    haze: { day: '#d8e4ec', sunset: '#d4b8b0', night: '#1b2738' },
+    overcast: 1,
+    sun: 0.5,
+    ambient: 1.2,
+    hemisphere: 1.1,
+    fog: [0.36, 1.65],
+    cover: 1.1,
+  },
+  rain: {
+    haze: { day: '#a3b5c4', sunset: '#b39a9c', night: '#1a2438' },
+    overcast: 1,
+    sun: 0.44,
+    ambient: 1,
+    hemisphere: 0.84,
+    fog: [0.45, 2.6],
+    cover: 1.3,
+  },
+  heavy_rain: {
+    haze: { day: '#8b9dad', sunset: '#9a838a', night: '#151e30' },
+    overcast: 1,
+    sun: 0.3,
+    ambient: 0.92,
+    hemisphere: 0.7,
+    fog: [0.35, 2.15],
+    cover: 1.42,
+  },
+  thunder: {
+    haze: { day: '#74859a', sunset: '#806c7c', night: '#10182a' },
+    overcast: 1,
+    sun: 0.22,
+    ambient: 0.85,
+    hemisphere: 0.6,
+    fog: [0.35, 2.3],
+    cover: 1.45,
+  },
+  snow: {
+    haze: { day: '#dce8f5', sunset: '#dcc6cf', night: '#273754' },
+    overcast: 1,
+    sun: 0.66,
+    ambient: 1.12,
+    hemisphere: 1.2,
+    fog: [0.42, 2.4],
+    cover: 1.2,
+  },
+  sleet: {
+    haze: { day: '#c6d5e3', sunset: '#c7b0b8', night: '#202e49' },
+    overcast: 1,
+    sun: 0.52,
+    ambient: 1.08,
+    hemisphere: 1,
+    fog: [0.45, 2.5],
+    cover: 1.28,
+  },
 };
+
+const STORM_CLOUDS: ByTime<SkyPalette['cloud']> = {
+  day: { crown: '#8a97a6', belly: '#4f5b6b', glow: '#262d36' },
+  sunset: { crown: '#8c8792', belly: '#4b4858', glow: '#221e28' },
+  night: { crown: '#4b566c', belly: '#20283a', glow: '#0a0e17' },
+};
+const SNOW_CLOUDS: ByTime<SkyPalette['cloud']> = {
+  day: { crown: '#e3edf8', belly: '#a3b8ce', glow: '#5d6e80' },
+  sunset: { crown: '#ecd9e0', belly: '#a98fae', glow: '#4d3645' },
+  night: { crown: '#8d9dc0', belly: '#3c4a70', glow: '#141c30' },
+};
+
+/** Sunlight that made it through a layer of cloud. */
+const OVERCAST_SUN = '#dfe8f2';
+/** The moon is dim already, so overcast nights keep this share of the light they would lose. */
+const NIGHT_SUN_KEPT = 0.4;
+
+const LOOK_COLORS = [
+  'horizon',
+  'zenith',
+  'glow',
+  'ambient',
+  'hemisphereSky',
+  'hemisphereGround',
+  'sun',
+  'rim',
+  'cloudCrown',
+  'cloudBelly',
+  'cloudGlow',
+] as const;
+const LOOK_LEVELS = [
+  'glowStrength',
+  'glowTowardsSun',
+  'ambientIntensity',
+  'hemisphereIntensity',
+  'sunIntensity',
+  'rimIntensity',
+  /** 0 for the distant fog of clear weather, 1 for the fog that follows the viewing distance. */
+  'haze',
+  'fogNear',
+  'fogFar',
+  /** Visibility of the setting sun and the stars. */
+  'skyLights',
+  'cloudCover',
+] as const;
+
+/** Everything that eases from one kind of weather to the next. */
+type Look = Record<(typeof LOOK_COLORS)[number], THREE.Color> & Record<(typeof LOOK_LEVELS)[number], number>;
+
+function createLook(timeOfDay: TimeOfDay, weather: WeatherCondition | null): Look {
+  const { horizon, zenith, glow, ambient, hemisphere, sun, rim, cloud } = PALETTES[timeOfDay];
+  const look: Look = {
+    horizon: new THREE.Color(horizon),
+    zenith: new THREE.Color(zenith),
+    glow: new THREE.Color(glow.color),
+    ambient: new THREE.Color(ambient[0]),
+    hemisphereSky: new THREE.Color(hemisphere[0]),
+    hemisphereGround: new THREE.Color(hemisphere[1]),
+    sun: new THREE.Color(sun.color),
+    rim: new THREE.Color(rim.color),
+    cloudCrown: new THREE.Color(cloud.crown),
+    cloudBelly: new THREE.Color(cloud.belly),
+    cloudGlow: new THREE.Color(cloud.glow),
+    glowStrength: glow.strength,
+    glowTowardsSun: glow.towardsSun,
+    ambientIntensity: ambient[1],
+    hemisphereIntensity: hemisphere[2],
+    sunIntensity: sun.intensity,
+    rimIntensity: rim.intensity,
+    haze: 0,
+    fogNear: 1,
+    fogFar: 4,
+    skyLights: 1,
+    cloudCover: 1,
+  };
+  if (!weather || weather === 'clear') return look;
+
+  const mood = WEATHER_MOODS[weather];
+  const { overcast } = mood;
+  const haze = new THREE.Color(mood.haze[timeOfDay]);
+  look.horizon.lerp(haze, overcast);
+  look.zenith.lerp(haze.clone().multiplyScalar(0.7), overcast);
+  look.sun.lerp(new THREE.Color(OVERCAST_SUN), overcast * 0.6);
+
+  const isWintry = weather === 'snow' || weather === 'sleet';
+  if (isWintry) look.hemisphereSky.lerp(new THREE.Color('#eaf3ff'), 0.4);
+  const clouds = (isWintry ? SNOW_CLOUDS : STORM_CLOUDS)[timeOfDay];
+  const cloudTint = isWintry ? 0.85 : WEATHER_META[weather].cloudDarkness;
+  look.cloudCrown.lerp(new THREE.Color(clouds.crown), cloudTint);
+  look.cloudBelly.lerp(new THREE.Color(clouds.belly), cloudTint);
+  look.cloudGlow.lerp(new THREE.Color(clouds.glow), cloudTint);
+
+  look.glowStrength *= 1 - overcast;
+  look.ambientIntensity *= mood.ambient;
+  look.hemisphereIntensity *= mood.hemisphere;
+  look.sunIntensity *= timeOfDay === 'night' ? THREE.MathUtils.lerp(mood.sun, 1, NIGHT_SUN_KEPT) : mood.sun;
+  look.rimIntensity *= 1 - overcast * 0.6;
+  look.haze = 1;
+  [look.fogNear, look.fogFar] = mood.fog;
+  look.skyLights = 1 - overcast;
+  look.cloudCover = mood.cover;
+  return look;
+}
+
+/** Moves a look towards another one: `share` 1 gets there at once. */
+function easeLook(look: Look, target: Look, share: number) {
+  for (const key of LOOK_COLORS) look[key].lerp(target[key], share);
+  for (const key of LOOK_LEVELS) look[key] = THREE.MathUtils.lerp(look[key], target[key], share);
+}
+
+/** Speed at which the weather changes, per second. */
+const WEATHER_EASING = 2.2;
+
+const groundDirection = new THREE.Vector3();
+
+/** Point that the camera looks at: the target of the controls, or else the ground ahead. */
+export function getViewTarget({ camera, controls }: RootState, result: THREE.Vector3): THREE.Vector3 {
+  const target = (controls as { target?: THREE.Vector3 } | null)?.target;
+  if (target) return result.copy(target);
+  camera.getWorldDirection(groundDirection);
+  const distance = camera.position.y / Math.max(0.15, -groundDirection.y);
+  return result.copy(camera.position).addScaledVector(groundDirection, distance);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Sky dome                                                                    */
+/* -------------------------------------------------------------------------- */
+
+const SKY_GEOMETRY = new THREE.SphereGeometry(SKY_RADIUS, 48, 32);
+
+/**
+ * Gradient dome behind everything. Fog and background colors bypass tone mapping, so the dome must too,
+ * otherwise it would meet the foggy ocean in a visible seam.
+ */
+const SKY_MATERIAL = new THREE.ShaderMaterial({
+  uniforms: {
+    uHorizon: { value: new THREE.Color() },
+    uZenith: { value: new THREE.Color() },
+    uGlow: { value: new THREE.Color() },
+    uGlowStrength: { value: 0 },
+    uGlowTowardsSun: { value: 0 },
+    uAzimuth: { value: new THREE.Vector2() },
+  },
+  vertexShader: `
+    varying vec3 vDirection;
+    void main() {
+      vDirection = position;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: `
+    uniform vec3 uHorizon;
+    uniform vec3 uZenith;
+    uniform vec3 uGlow;
+    uniform float uGlowStrength;
+    uniform float uGlowTowardsSun;
+    uniform vec2 uAzimuth;
+    varying vec3 vDirection;
+    void main() {
+      vec3 direction = normalize(vDirection);
+      vec3 color = mix(uHorizon, uZenith, smoothstep(0.04, 0.75, direction.y));
+      // Starts from nothing at the horizon itself, which has to match the fog.
+      float height = smoothstep(0.0, 0.07, direction.y) * (1.0 - smoothstep(0.07, 0.42, direction.y));
+      float facing = max(0.0, dot(direction.xz, uAzimuth));
+      color = mix(color, uGlow, height * uGlowStrength * mix(1.0, facing * facing, uGlowTowardsSun));
+      gl_FragColor = vec4(color, 1.0);
+      #include <colorspace_fragment>
+    }`,
+  side: THREE.BackSide,
+  depthWrite: false,
+});
 
 /* -------------------------------------------------------------------------- */
 /* Setting sun and stars                                                       */
@@ -181,7 +409,7 @@ const STAR_GEOMETRY = (() => {
 })();
 
 const STAR_MATERIAL = new THREE.ShaderMaterial({
-  uniforms: { uTime: { value: 0 }, uPixelRatio: { value: 1 } },
+  uniforms: { uTime: { value: 0 }, uPixelRatio: { value: 1 }, uVisibility: { value: 1 } },
   vertexShader: `
     attribute vec3 color;
     attribute vec3 aStar;
@@ -197,10 +425,11 @@ const STAR_MATERIAL = new THREE.ShaderMaterial({
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     }`,
   fragmentShader: `
+    uniform float uVisibility;
     varying vec3 vColor;
     void main() {
       float glow = 1.0 - smoothstep(0.1, 0.5, distance(gl_PointCoord, vec2(0.5)));
-      gl_FragColor = vec4(vColor * glow, 1.0);
+      gl_FragColor = vec4(vColor * glow * uVisibility, 1.0);
       #include <colorspace_fragment>
     }`,
   blending: THREE.AdditiveBlending,
@@ -365,17 +594,12 @@ CLOUD_MATERIAL.onBeforeCompile = (shader) => {
 
 const cloudMatrix = new THREE.Matrix4();
 
-function Clouds({ crown, belly, glow }: SkyPalette['cloud']) {
+function Clouds({ look }: { look: RefObject<Look> }) {
   const banks = useRef<(THREE.InstancedMesh | null)[]>([]);
-
-  useLayoutEffect(() => {
-    CLOUD_MATERIAL.color.set(crown);
-    CLOUD_MATERIAL.emissive.set(glow);
-    cloudUniforms.uBelly.value.set(belly);
-  }, [crown, belly, glow]);
 
   useFrame(({ clock }) => {
     const time = clock.elapsedTime;
+    const cover = look.current?.cloudCover ?? 1;
     CLOUD_BANKS.forEach(({ lanes }, bank) => {
       const mesh = banks.current[bank];
       if (!mesh) return;
@@ -384,7 +608,7 @@ function Clouds({ crown, belly, glow }: SkyPalette['cloud']) {
         const travelled = (start * length + time * speed) % length;
         // Shrink to nothing near the ends so the wrap-around is never seen.
         const edge = Math.min(travelled, length - travelled);
-        const size = scale * Math.max(0.001, THREE.MathUtils.smoothstep(edge, 0, CLOUD_FADE));
+        const size = scale * cover * Math.max(0.001, THREE.MathUtils.smoothstep(edge, 0, CLOUD_FADE));
         cloudMatrix
           .makeScale(size, size, size)
           .setPosition(range[0] + travelled, y + Math.sin(time * 0.4 + phase) * 0.14, z);
@@ -428,8 +652,7 @@ const SHADOW_FAR = 340;
 const viewDirection = new THREE.Vector3();
 
 /** Sunlight whose shadow map covers the whole map from afar and sharpens around what is looked at. */
-function Sun({ color, intensity, direction }: SkyPalette['sun']) {
-  const light = useRef<THREE.DirectionalLight>(null);
+function Sun({ light, direction }: { light: RefObject<THREE.DirectionalLight>; direction: Direction }) {
   const target = useMemo(() => new THREE.Object3D(), []);
   const toSun = useMemo(() => new THREE.Vector3(...direction).setLength(SUN_DISTANCE), [direction]);
 
@@ -468,8 +691,6 @@ function Sun({ color, intensity, direction }: SkyPalette['sun']) {
         ref={light}
         castShadow
         target={target}
-        color={color}
-        intensity={intensity}
         shadow-mapSize={[2048, 2048]}
       >
         <orthographicCamera
@@ -492,24 +713,82 @@ function Sun({ color, intensity, direction }: SkyPalette['sun']) {
 /* Scene                                                                       */
 /* -------------------------------------------------------------------------- */
 
-export function Atmosphere({ timeOfDay }: AtmosphereProps) {
-  const palette = PALETTES[timeOfDay];
-  const sky = useRef<THREE.Group>(null);
+const viewTarget = new THREE.Vector3();
 
-  // Centred on the camera, the sky never clips and never ends up in front of a distant island.
-  useFrame(({ camera }) => {
+export function Atmosphere({ timeOfDay, activeWeather = null }: AtmosphereProps) {
+  const palette = PALETTES[timeOfDay];
+  const targetLook = useMemo(() => createLook(timeOfDay, activeWeather), [timeOfDay, activeWeather]);
+  const look = useRef<Look>(null!);
+  look.current ??= createLook(timeOfDay, activeWeather);
+  const shownTimeOfDay = useRef(timeOfDay);
+
+  const background = useRef<THREE.Color>(null);
+  const fog = useRef<THREE.Fog>(null);
+  const sky = useRef<THREE.Group>(null);
+  const ambient = useRef<THREE.AmbientLight>(null);
+  const hemisphere = useRef<THREE.HemisphereLight>(null);
+  const sun = useRef<THREE.DirectionalLight>(null);
+  const rim = useRef<THREE.DirectionalLight>(null);
+
+  useFrame((state, delta) => {
+    const { camera } = state;
+    const current = look.current;
+    // The time of day switches at once, together with the lamps and windows of the map.
+    const isNewTime = shownTimeOfDay.current !== timeOfDay;
+    shownTimeOfDay.current = timeOfDay;
+    easeLook(current, targetLook, isNewTime ? 1 : 1 - Math.exp(-WEATHER_EASING * delta));
+
+    // Centred on the camera, the sky never clips and never ends up in front of a distant island.
     sky.current?.position.copy(camera.position);
+    const { uniforms } = SKY_MATERIAL;
+    uniforms.uHorizon.value.copy(current.horizon);
+    uniforms.uZenith.value.copy(current.zenith);
+    uniforms.uGlow.value.copy(current.glow);
+    uniforms.uGlowStrength.value = current.glowStrength;
+    uniforms.uGlowTowardsSun.value = current.glowTowardsSun;
+    uniforms.uAzimuth.value.set(palette.sun.direction[0], palette.sun.direction[2]).normalize();
+    SETTING_SUN_MATERIAL.color.setScalar(current.skyLights);
+    STAR_MATERIAL.uniforms.uVisibility.value = current.skyLights;
+
+    background.current?.copy(current.horizon);
+    if (fog.current) {
+      const distance = camera.position.distanceTo(getViewTarget(state, viewTarget));
+      fog.current.color.copy(current.horizon);
+      fog.current.near = THREE.MathUtils.lerp(FOG_NEAR, Math.min(FOG_NEAR, distance * current.fogNear), current.haze);
+      fog.current.far = THREE.MathUtils.lerp(FOG_FAR, Math.min(FOG_FAR, distance * current.fogFar + 4), current.haze);
+    }
+
+    if (ambient.current) {
+      ambient.current.color.copy(current.ambient);
+      ambient.current.intensity = current.ambientIntensity;
+    }
+    if (hemisphere.current) {
+      hemisphere.current.color.copy(current.hemisphereSky);
+      hemisphere.current.groundColor.copy(current.hemisphereGround);
+      hemisphere.current.intensity = current.hemisphereIntensity;
+    }
+    if (sun.current) {
+      sun.current.color.copy(current.sun);
+      sun.current.intensity = current.sunIntensity;
+    }
+    if (rim.current) {
+      rim.current.color.copy(current.rim);
+      rim.current.intensity = current.rimIntensity;
+    }
+
+    CLOUD_MATERIAL.color.copy(current.cloudCrown);
+    CLOUD_MATERIAL.emissive.copy(current.cloudGlow);
+    cloudUniforms.uBelly.value.copy(current.cloudBelly);
   });
 
   return (
     <>
-      <color attach="background" args={[palette.horizon]} />
-      <fog attach="fog" args={[palette.horizon, FOG_NEAR, FOG_FAR]} />
+      {/* The frame loop above colors all of these, so that changes of weather can ease in. */}
+      <color ref={background} attach="background" />
+      <fog ref={fog} attach="fog" args={['#ffffff', FOG_NEAR, FOG_FAR]} />
 
       <group ref={sky}>
-        <mesh geometry={SKY_DOMES[timeOfDay]} renderOrder={-10} frustumCulled={false}>
-          <meshBasicMaterial vertexColors side={THREE.BackSide} toneMapped={false} fog={false} depthWrite={false} />
-        </mesh>
+        <mesh geometry={SKY_GEOMETRY} material={SKY_MATERIAL} renderOrder={-10} frustumCulled={false} />
         {timeOfDay === 'sunset' && (
           <mesh
             geometry={SETTING_SUN_GEOMETRY}
@@ -521,16 +800,12 @@ export function Atmosphere({ timeOfDay }: AtmosphereProps) {
         {timeOfDay === 'night' && <Stars />}
       </group>
 
-      <ambientLight color={palette.ambient[0]} intensity={palette.ambient[1]} />
-      <hemisphereLight
-        color={palette.hemisphere[0]}
-        groundColor={palette.hemisphere[1]}
-        intensity={palette.hemisphere[2]}
-      />
-      <Sun {...palette.sun} />
-      <directionalLight color={palette.rim.color} intensity={palette.rim.intensity} position={palette.rim.direction} />
+      <ambientLight ref={ambient} />
+      <hemisphereLight ref={hemisphere} />
+      <Sun light={sun} direction={palette.sun.direction} />
+      <directionalLight ref={rim} position={palette.rim.direction} />
 
-      <Clouds {...palette.cloud} />
+      <Clouds look={look} />
     </>
   );
 }

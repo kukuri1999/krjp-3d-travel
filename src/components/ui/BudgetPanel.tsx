@@ -3,6 +3,7 @@ import type { ChangeEvent, FormEvent } from 'react';
 import {
   ArrowLeftRight,
   Check,
+  ChevronDown,
   Download,
   Link2,
   LayoutTemplate,
@@ -103,6 +104,88 @@ const PRINT_ITINERARY: Record<Locale, string> = {
 };
 const FEWER_TRAVELERS: Record<Locale, string> = { ko: '인원 줄이기', ja: '人数を減らす' };
 const MORE_TRAVELERS: Record<Locale, string> = { ko: '인원 늘리기', ja: '人数を増やす' };
+
+/** Every source outside the project. Details are in THIRD_PARTY_LICENSES.md. */
+const CREDITS: {
+  title: Record<Locale, string>;
+  sources: { name: string; url: string; license: string; licenseUrl?: string }[];
+}[] = [
+  {
+    title: { ko: '날씨 (1시간 단위로 재구성)', ja: '天気（1時間単位に再構成）' },
+    sources: [
+      {
+        name: 'MET Norway',
+        url: 'https://www.met.no/',
+        license: 'CC BY 4.0',
+        licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+      },
+    ],
+  },
+  {
+    title: { ko: '지도 데이터', ja: '地図データ' },
+    sources: [
+      {
+        name: '© OpenStreetMap contributors',
+        url: 'https://www.openstreetmap.org/copyright',
+        license: 'ODbL',
+        licenseUrl: 'https://opendatacommons.org/licenses/odbl/',
+      },
+      {
+        name: '国土地理院 (GSI Japan)',
+        url: 'https://maps.gsi.go.jp/development/ichiran.html',
+        license: 'CC BY 4.0',
+        licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+      },
+    ],
+  },
+  {
+    title: { ko: '해안선', ja: '海岸線' },
+    sources: [
+      {
+        name: 'Natural Earth 1:10m',
+        url: 'https://www.naturalearthdata.com/',
+        license: 'Public Domain',
+        licenseUrl: 'https://www.naturalearthdata.com/about/terms-of-use/',
+      },
+    ],
+  },
+  {
+    title: { ko: '환율', ja: '為替レート' },
+    sources: [{ name: 'Frankfurter / ECB', url: 'https://frankfurter.dev/', license: 'MIT' }],
+  },
+  {
+    title: { ko: '글꼴', ja: 'フォント' },
+    sources: [
+      {
+        name: 'Pretendard · Pretendard JP',
+        url: 'https://github.com/orioncactus/pretendard',
+        license: 'SIL OFL 1.1',
+        licenseUrl: 'https://openfontlicense.org/',
+      },
+    ],
+  },
+  {
+    title: { ko: '오픈소스 라이브러리', ja: 'オープンソースライブラリ' },
+    sources: [
+      { name: 'React', url: 'https://react.dev/', license: 'MIT' },
+      { name: 'Three.js', url: 'https://threejs.org/', license: 'MIT' },
+      {
+        name: 'React Three Fiber · Drei',
+        url: 'https://github.com/pmndrs/react-three-fiber',
+        license: 'MIT',
+      },
+      { name: 'Leaflet', url: 'https://leafletjs.com/', license: 'BSD-2-Clause' },
+      { name: 'Lucide', url: 'https://lucide.dev/', license: 'ISC' },
+      { name: 'lz-string', url: 'https://github.com/pieroxy/lz-string', license: 'MIT' },
+      { name: 'qrcode', url: 'https://github.com/soldair/node-qrcode', license: 'MIT' },
+      {
+        name: 'MediaPipe · Draco · hls.js',
+        url: 'https://github.com/pmndrs/drei',
+        license: 'Apache-2.0',
+      },
+    ],
+  },
+];
 
 const CARD = 'rounded-2xl border border-slate-200/70 bg-white/80 p-4 shadow-sm';
 const FOCUS_RING =
@@ -239,7 +322,58 @@ function BudgetView({
         <p className="mt-1 mb-3 text-xs leading-relaxed text-slate-500">{t('template.hint')}</p>
         <TemplateList onApply={onApplyTemplate} />
       </section>
+
+      <LicenseCard />
     </>
+  );
+}
+
+function LicenseCard() {
+  const { locale, t } = useLocale();
+  const linkClass = `rounded underline decoration-slate-300 underline-offset-2 transition-colors hover:text-sky-800 hover:decoration-sky-600 ${FOCUS_RING}`;
+  return (
+    <details className={`group ${CARD}`}>
+      <summary
+        className={`flex cursor-pointer list-none items-center justify-between gap-2 rounded text-sm font-bold break-keep text-slate-800 [&::-webkit-details-marker]:hidden ${FOCUS_RING}`}
+      >
+        {t('license.title')}
+        <ChevronDown
+          className="size-4 shrink-0 text-slate-500 transition-transform group-open:rotate-180"
+          aria-hidden
+        />
+      </summary>
+      <p className="mt-2 text-xs leading-relaxed break-keep text-slate-600">
+        {t('license.summary')}
+      </p>
+      <dl className="mt-3 space-y-3 text-xs">
+        {CREDITS.map(({ title, sources }) => (
+          <div key={title.ko}>
+            <dt className="font-bold text-slate-800">{title[locale]}</dt>
+            {sources.map(({ name, url, license, licenseUrl }) => (
+              <dd key={name} className="mt-1 flex items-baseline justify-between gap-2">
+                <a href={url} target="_blank" rel="noopener noreferrer" className={linkClass}>
+                  {name}
+                </a>
+                <span className="shrink-0 text-slate-600">
+                  {licenseUrl ? (
+                    <a
+                      href={licenseUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={linkClass}
+                    >
+                      {license}
+                    </a>
+                  ) : (
+                    license
+                  )}
+                </span>
+              </dd>
+            ))}
+          </div>
+        ))}
+      </dl>
+    </details>
   );
 }
 

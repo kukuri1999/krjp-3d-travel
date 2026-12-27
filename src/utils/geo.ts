@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { translate } from '../i18n/translations';
 import type { ItineraryItem, Locale, RegionId, TransportType } from '../types/trip';
 
@@ -303,7 +304,55 @@ export interface GeocodedPlace {
   coords: [number, number, number];
 }
 
+/** Search endpoint of another Nominatim-compatible server, e.g. "https://geo.example.com/search". */
+const CUSTOM_GEOCODER_URL = (import.meta.env.VITE_GEOCODER_URL as string | undefined)?.trim();
+const GEOCODER_URL = CUSTOM_GEOCODER_URL || 'https://nominatim.openstreetmap.org/search';
+
 const SEARCH_TIMEOUT_MS = 7000;
+
+const SEARCH_CACHE_KEY = 'krjp-3d-place-search-v1';
+const SEARCH_CACHE_TTL_MS = 24 * 60 * 60_000;
+const SEARCH_CACHE_LIMIT = 50;
+
+interface CachedSearch {
+  key: string;
+  savedAt: number;
+  places: GeocodedPlace[];
+}
+
+/** Recent searches, latest first. Read from storage on the first search. */
+let searchCache: CachedSearch[] | null = null;
+
+function isCachedSearch(value: unknown): value is CachedSearch {
+  if (typeof value !== 'object' || value === null) return false;
+  const { key, savedAt, places } = value as Partial<CachedSearch>;
+  return typeof key === 'string' && typeof savedAt === 'number' && Array.isArray(places);
+}
+
+function getFreshSearches(): CachedSearch[] {
+  if (searchCache === null) {
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem(SEARCH_CACHE_KEY) ?? '[]');
+      searchCache = Array.isArray(stored) ? stored.filter(isCachedSearch) : [];
+    } catch {
+      searchCache = [];
+    }
+  }
+  const now = Date.now();
+  return searchCache.filter(
+    ({ savedAt }) => savedAt <= now && now - savedAt < SEARCH_CACHE_TTL_MS,
+  );
+}
+
+function rememberSearch(key: string, places: GeocodedPlace[]) {
+  const others = getFreshSearches().filter((entry) => entry.key !== key);
+  searchCache = [{ key, savedAt: Date.now(), places }, ...others].slice(0, SEARCH_CACHE_LIMIT);
+  try {
+    localStorage.setItem(SEARCH_CACHE_KEY, JSON.stringify(searchCache));
+  } catch {
+    // Storage is blocked or full. The copy in memory still serves this visit.
+  }
+}
 
 function toGeocodedPlace(entry: unknown): GeocodedPlace | null {
   if (typeof entry !== 'object' || entry === null) return null;
@@ -330,7 +379,8 @@ function toGeocodedPlace(entry: unknown): GeocodedPlace | null {
  * message for the user when the service cannot be reached.
  *
  * Nominatim allows one request per second and no search-as-you-type, so call this when the user
- * submits a search rather than on every key press, and show the OpenStreetMap attribution.
+ * submits a search rather than on every key press, and show the OpenStreetMap attribution. Answers
+ * are kept for a day, so repeating a search sends nothing.
  */
 export async function searchKoreaJapanPlaces(
   query: string,
@@ -339,9 +389,14 @@ export async function searchKoreaJapanPlaces(
   const trimmed = query.trim();
   if (trimmed === '') return [];
 
+  const cacheKey = `${locale}:${trimmed.toLowerCase().replace(/\s+/g, ' ')}`;
+  const cached = getFreshSearches().find(({ key }) => key === cacheKey);
+  if (cached) return cached.places;
+
   const languages = locale === 'ja' ? 'ja,ko,en' : 'ko,ja,en';
   const url =
-    'https://nominatim.openstreetmap.org/search?format=json&limit=6&countrycodes=kr,jp' +
+    `${GEOCODER_URL}${GEOCODER_URL.includes('?') ? '&' : '?'}` +
+    'format=json&limit=6&countrycodes=kr,jp' +
     `&accept-language=${languages}&q=${encodeURIComponent(trimmed)}`;
 
   const controller = new AbortController();
@@ -360,8 +415,10 @@ export async function searchKoreaJapanPlaces(
 
   const places = results.map(toGeocodedPlace).filter((place) => place !== null);
   // The same spot often comes back as both a point and an outline.
-  return places.filter(
+  const distinct = places.filter(
     (place, index) =>
       places.findIndex((other) => other.displayName === place.displayName) === index,
   );
+  rememberSearch(cacheKey, distinct);
+  return distinct;
 }

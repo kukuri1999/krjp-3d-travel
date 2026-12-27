@@ -3,6 +3,7 @@ import { ChevronDown, LayoutTemplate, PanelLeftOpen } from 'lucide-react';
 import { CAMERA_PRESETS } from '../../data/presets';
 import { localizedLabel, useLocale } from '../../i18n/LocaleContext';
 import type { CameraFocusPreset, Locale, TimeOfDay } from '../../types/trip';
+import type { WeatherMode } from '../../utils/weather';
 
 export interface SceneToolbarProps {
   mapMode: '3d' | 'detail';
@@ -11,6 +12,10 @@ export interface SceneToolbarProps {
   timeOfDay: TimeOfDay;
   /** Whether place names float over the 3D map. */
   showLabels: boolean;
+  weatherMode: WeatherMode;
+  weatherPanelOpen: boolean;
+  /** Emoji of the weather on display. */
+  weatherIcon: string;
   isTourActive: boolean;
   isTourPlaying: boolean;
   isPanelOpen: boolean;
@@ -22,6 +27,7 @@ export interface SceneToolbarProps {
   onFocusPreset: (preset: CameraFocusPreset) => void;
   onChangeTimeOfDay: (timeOfDay: TimeOfDay) => void;
   onToggleLabels: () => void;
+  onToggleWeatherPanel: () => void;
   onToggleTour: () => void;
   onOpenPanel: () => void;
   onOpenTemplates: () => void;
@@ -74,12 +80,16 @@ const PILL_IDLE = 'text-slate-700 hover:bg-slate-200/70 hover:text-slate-950';
 const ROUND_BUTTON = `flex h-11 items-center gap-1.5 rounded-full px-3.5 text-sm font-bold whitespace-nowrap transition-colors ${FOCUS_RING}`;
 const GLASS_BUTTON = `${ROUND_BUTTON} text-slate-800 hover:bg-white ${GLASS}`;
 const LABELS_ON = `${ROUND_BUTTON} border border-emerald-300 bg-emerald-100/90 text-emerald-900 shadow-lg backdrop-blur-xl hover:bg-emerald-100`;
+const WEATHER_ON = `${ROUND_BUTTON} border border-sky-300 bg-sky-100/90 text-sky-900 shadow-lg backdrop-blur-xl hover:bg-sky-100`;
 
 export function SceneToolbar({
   mapMode,
   activePreset,
   timeOfDay,
   showLabels,
+  weatherMode,
+  weatherPanelOpen,
+  weatherIcon,
   isTourActive,
   isTourPlaying,
   isPanelOpen,
@@ -89,6 +99,7 @@ export function SceneToolbar({
   onFocusPreset,
   onChangeTimeOfDay,
   onToggleLabels,
+  onToggleWeatherPanel,
   onToggleTour,
   onOpenPanel,
   onOpenTemplates,
@@ -206,6 +217,20 @@ export function SceneToolbar({
         <>
           <button
             type="button"
+            aria-expanded={weatherPanelOpen}
+            aria-label={t('toolbar.weather')}
+            title={t('weather.title')}
+            onClick={onToggleWeatherPanel}
+            className={weatherMode !== 'off' || weatherPanelOpen ? WEATHER_ON : GLASS_BUTTON}
+          >
+            {/* Drawn in a little, so that the toolbar still fits beside the panel on laptops. */}
+            <span aria-hidden className="@md:-ml-1">
+              {weatherIcon}
+            </span>
+            <span className="-mr-1 -ml-0.5 hidden @md:inline">{t('toolbar.weather')}</span>
+          </button>
+          <button
+            type="button"
             onClick={onOpenLibrary}
             aria-label={`${t('library.button')} (${tripCount})`}
             title={t('library.title')}
@@ -294,7 +319,7 @@ function RegionJump({
     <div
       ref={rootRef}
       className={`relative z-10 order-last max-w-full ${
-        mapMode === '3d' ? '@min-[112rem]:order-none' : '@min-[92rem]:order-none'
+        mapMode === '3d' ? '@min-[122rem]:order-none' : '@min-[99rem]:order-none'
       }`}
     >
       <div

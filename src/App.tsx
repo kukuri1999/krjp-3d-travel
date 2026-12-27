@@ -1,4 +1,4 @@
-import { Component, lazy, memo, Suspense, useEffect, useRef, useState } from 'react';
+import { Component, lazy, memo, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { _roots, addAfterEffect } from '@react-three/fiber';
@@ -12,6 +12,7 @@ import { SceneToolbar } from './components/ui/SceneToolbar';
 import { StepNavigator } from './components/ui/StepNavigator';
 import { ToastStack } from './components/ui/ToastStack';
 import { TourControls } from './components/ui/TourControls';
+import { WeatherBar } from './components/ui/WeatherBar';
 import {
   createDefaultTrip,
   createTripFromTemplate,
@@ -54,7 +55,21 @@ import {
   sortItemsByDayAndOrder,
   updateActiveTripInLibrary,
 } from './utils/storage';
+import { getItemLatLng } from './utils/streetRouting';
 import { getNextStepProgress, getPrevStepProgress, getTourStopState } from './utils/tourState';
+import {
+  fetchRegionalWeather,
+  getNearestWeatherZone,
+  getZoneWeatherAtHour,
+  WEATHER_META,
+  WEATHER_ZONES,
+} from './utils/weather';
+import type {
+  RegionalWeatherSnapshot,
+  WeatherCondition,
+  WeatherMode,
+  WeatherZoneId,
+} from './utils/weather';
 
 // Only downloaded once they are opened.
 const DetailedStreetMap = lazy(() =>
@@ -139,6 +154,35 @@ const REGION_VIEWS: Record<RegionId, CameraFocusPreset> = {
   japan_okinawa: 'okinawa',
 };
 
+/** The weather zone at the centre of each view. The overview keeps the current one. */
+const VIEW_ZONES: Partial<Record<CameraFocusPreset, WeatherZoneId>> = {
+  korea: 'seoul',
+  seoul: 'seoul',
+  busan_jeju: 'busan',
+  kyushu: 'kyushu',
+  kansai: 'kansai',
+  kanto: 'kanto',
+  hokkaido: 'hokkaido',
+  okinawa: 'okinawa',
+};
+
+const ZONE_VIEWS: Record<WeatherZoneId, CameraFocusPreset> = {
+  seoul: 'seoul',
+  busan: 'busan_jeju',
+  jeju: 'busan_jeju',
+  kyushu: 'kyushu',
+  kansai: 'kansai',
+  kanto: 'kanto',
+  hokkaido: 'hokkaido',
+  okinawa: 'okinawa',
+};
+
+/** Time that each forecast hour stays on display during playback. */
+const WEATHER_HOUR_MS = 1100;
+/** How often the forecast is checked. It is only downloaded again once the cached one is too old. */
+const WEATHER_CHECK_MS = 10 * 60_000;
+
+const WEATHER_MODE_KEY = 'krjp-3d-weather-mode';
 const SHOW_LABELS_KEY = 'krjp-3d-show-labels';
 
 const LOAD_FAILED: Record<Locale, string> = {
@@ -155,6 +199,20 @@ function readShowLabels(): boolean {
   } catch {
     return true;
   }
+}
+
+/** Made-up weather was only a try-out, so just the forecast comes back on the next visit. */
+function readWeatherMode(): WeatherMode {
+  try {
+    return localStorage.getItem(WEATHER_MODE_KEY) === 'live' ? 'live' : 'off';
+  } catch {
+    return 'off';
+  }
+}
+
+/** Index of the current hour. A cached forecast may start in the past. */
+function getCurrentHourIndex({ slots }: RegionalWeatherSnapshot): number {
+  return Math.max(0, slots.filter((slot) => Date.parse(slot) <= Date.now()).length - 1);
 }
 
 /** The view that shows most of a trip's stops. Travel days only count if there is nothing else. */
@@ -367,6 +425,20 @@ export default function App() {
   /** Mirrors `tourProgress`, so frames that land before a re-render still add up. */
   const progressRef = useRef(0);
 
+  const [weatherPanelOpen, setWeatherPanelOpen] = useState(false);
+  const [weatherMode, setWeatherMode] = useState<WeatherMode>(readWeatherMode);
+  const [manualWeather, setManualWeather] = useState<WeatherCondition>('rain');
+  const [weatherSnapshot, setWeatherSnapshot] = useState<RegionalWeatherSnapshot | null>(null);
+  const [weatherHourIndex, setWeatherHourIndex] = useState(0);
+  const [isWeatherLoading, setIsWeatherLoading] = useState(false);
+  const [hasWeatherFailed, setHasWeatherFailed] = useState(false);
+  const [isPlayingWeatherHours, setIsPlayingWeatherHours] = useState(false);
+  const [showWeatherBadges, setShowWeatherBadges] = useState(true);
+  const [focusedWeatherZone, setFocusedWeatherZone] = useState<WeatherZoneId>(
+    () => VIEW_ZONES[getTripView(trip.items)] ?? 'seoul',
+  );
+  const weatherRequestRef = useRef<AbortController | null>(null);
+
   const { toasts, showToast, dismissToast } = useToasts();
 
   const { items } = trip;
@@ -443,6 +515,98 @@ export default function App() {
   };
 
   // ---------------------------------------------------------------------------
+  // Weather
+  // ---------------------------------------------------------------------------
+
+  const showForecast = useLatestCallback((snapshot: RegionalWeatherSnapshot) => {
+    // An hour that was picked stays on display, even though a new forecast starts later.
+    const slot = weatherSnapshot?.slots[weatherHourIndex];
+    const isAhead = slot !== undefined && Date.parse(slot) > Date.now();
+    const sameHour = isAhead ? snapshot.slots.indexOf(slot) : -1;
+    setWeatherHourIndex(sameHour === -1 ? getCurrentHourIndex(snapshot) : sameHour);
+    setWeatherSnapshot(snapshot);
+  });
+
+  const loadWeather = useCallback(
+    (force = false) => {
+      weatherRequestRef.current?.abort();
+      const controller = new AbortController();
+      const { signal } = controller;
+      weatherRequestRef.current = controller;
+      setIsWeatherLoading(true);
+      setHasWeatherFailed(false);
+      fetchRegionalWeather({ force, signal })
+        .then(
+          (snapshot) => {
+            if (!signal.aborted) showForecast(snapshot);
+          },
+          (error: unknown) => {
+            if (signal.aborted) return;
+            console.warn('Could not load the weather forecast.', error);
+            setHasWeatherFailed(true);
+          },
+        )
+        .finally(() => {
+          if (!signal.aborted) setIsWeatherLoading(false);
+        });
+    },
+    [showForecast],
+  );
+
+  useEffect(() => {
+    if (weatherMode !== 'live') return;
+    loadWeather();
+    const timer = setInterval(loadWeather, WEATHER_CHECK_MS);
+    return () => {
+      clearInterval(timer);
+      weatherRequestRef.current?.abort();
+      setIsWeatherLoading(false);
+    };
+  }, [weatherMode, loadWeather]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(WEATHER_MODE_KEY, weatherMode);
+    } catch (error) {
+      console.warn('Could not save the weather setting.', error);
+    }
+  }, [weatherMode]);
+
+  const weatherSlotCount = weatherSnapshot?.slots.length ?? 0;
+
+  useEffect(() => {
+    if (!isPlayingWeatherHours || weatherSlotCount < 2) return;
+    const timer = setInterval(
+      () => setWeatherHourIndex((index) => (index + 1) % weatherSlotCount),
+      WEATHER_HOUR_MS,
+    );
+    return () => clearInterval(timer);
+  }, [isPlayingWeatherHours, weatherSlotCount]);
+
+  const changeWeatherMode = (mode: WeatherMode) => {
+    setWeatherMode(mode);
+    if (mode !== 'live') setIsPlayingWeatherHours(false);
+  };
+
+  /** Opening the panel also turns the forecast on, so that a single click shows the weather. */
+  const toggleWeatherPanel = () => {
+    setWeatherPanelOpen(!weatherPanelOpen);
+    if (!weatherPanelOpen && weatherMode === 'off') changeWeatherMode('live');
+  };
+
+  const focusWeatherOf = (item: ItineraryItem) =>
+    setFocusedWeatherZone(getNearestWeatherZone(...getItemLatLng(item)));
+
+  const zoneWeather = getZoneWeatherAtHour(weatherSnapshot, focusedWeatherZone, weatherHourIndex);
+  const weatherOnDisplay =
+    weatherMode === 'manual'
+      ? manualWeather
+      : weatherMode === 'live'
+        ? zoneWeather?.condition
+        : undefined;
+  const weatherIcon = weatherOnDisplay ? WEATHER_META[weatherOnDisplay].emoji : '🌤️';
+
+  // ---------------------------------------------------------------------------
   // Camera
   // ---------------------------------------------------------------------------
 
@@ -454,6 +618,8 @@ export default function App() {
   const focusPreset = (preset: CameraFocusPreset) => {
     setFocusBounds(null);
     setFocus(({ nonce }) => ({ preset, coords: null, nonce: nonce + 1 }));
+    const zoneId = VIEW_ZONES[preset];
+    if (zoneId) setFocusedWeatherZone(zoneId);
   };
 
   const focusCoords = (coords: Vec3) => {
@@ -461,9 +627,17 @@ export default function App() {
     setFocus(({ nonce }) => ({ preset: null, coords, nonce: nonce + 1 }));
   };
 
+  const focusAll = (coords: Vec3[]) => {
+    // Clears an earlier target, which would otherwise compete with the bounds.
+    setFocus((current) => ({ ...current, preset: null, coords: null }));
+    boundsNonceRef.current += 1;
+    setFocusBounds({ coords, nonce: boundsNonceRef.current });
+  };
+
   /** Expects the item to be selected, as the detailed map goes to the selected stop. */
   const focusItem = (item: ItineraryItem) => {
     focusCoords(item.coords);
+    focusWeatherOf(item);
     setFocusItemNonce((nonce) => nonce + 1);
   };
 
@@ -471,13 +645,11 @@ export default function App() {
   const fitDay = (day: DayNumber | 'all') => {
     setFitDayNonce((nonce) => nonce + 1);
     const stops = getStopsOf(day);
+    if (day !== 'all' && stops.length > 0) focusWeatherOf(stops[0]);
     if (stops.length === 1) {
       focusCoords(stops[0].coords);
     } else if (stops.length > 1) {
-      // Clears an earlier target, which would otherwise compete with the bounds.
-      setFocus((current) => ({ ...current, preset: null, coords: null }));
-      boundsNonceRef.current += 1;
-      setFocusBounds({ coords: stops.map(({ coords }) => coords), nonce: boundsNonceRef.current });
+      focusAll(stops.map(({ coords }) => coords));
     }
   };
 
@@ -517,6 +689,24 @@ export default function App() {
       flushSync(() => setFocus((current) => ({ ...current, preset: null })));
     }
     focusPreset(preset);
+  };
+
+  const handleSelectWeatherZone = (zoneId: WeatherZoneId) => {
+    const view = ZONE_VIEWS[zoneId];
+    const zone = WEATHER_ZONES.find(({ id }) => id === zoneId);
+    // Busan and Jeju share a preset, so the 3D camera frames the zone itself instead.
+    if (view === 'busan_jeju' && zone && mapMode === '3d') {
+      const { coords, radius } = zone;
+      const [x, y, z] = coords;
+      releaseFollow();
+      focusAll([
+        [x - radius, y, z - radius],
+        [x + radius, y, z + radius],
+      ]);
+    } else {
+      handleFocusPreset(view);
+    }
+    setFocusedWeatherZone(zoneId);
   };
 
   const togglePanel = (open: boolean) => {
@@ -603,7 +793,9 @@ export default function App() {
 
   const selectStop = (index: number) => {
     const stop = items[index];
-    if (stop) setSelectedItemId(stop.id);
+    if (!stop) return;
+    setSelectedItemId(stop.id);
+    focusWeatherOf(stop);
   };
 
   const advanceTour = useLatestCallback((seconds: number) => {
@@ -1162,6 +1354,11 @@ export default function App() {
             selectedItemId={selectedItemId}
             timeOfDay={timeOfDay}
             showLabels={showLabels}
+            weatherMode={weatherMode}
+            manualWeather={manualWeather}
+            weatherSnapshot={weatherSnapshot}
+            weatherHourIndex={weatherHourIndex}
+            showWeatherBadges={showWeatherBadges}
             pickMode={pickMode}
             focusPreset={focus.preset}
             focusCoords={focus.coords}
@@ -1221,6 +1418,10 @@ export default function App() {
             selectedDay={selectedDay}
             selectedItemId={selectedItemId}
             mapMode={mapMode}
+            weatherMode={weatherMode}
+            manualWeather={manualWeather}
+            weatherSnapshot={weatherSnapshot}
+            weatherHourIndex={weatherHourIndex}
             activeTab={activeTab}
             onTabChange={setActiveTab}
           />
@@ -1260,14 +1461,22 @@ export default function App() {
         </div>
       )}
 
-      <div className={`${mapArea} top-0 z-40`}>
-        <div className="flex flex-col items-center gap-2 p-3">
+      <div className={`${mapArea} inset-y-0 z-40`}>
+        {/* The space at the bottom belongs to the tour or step controls. */}
+        <div
+          className={`flex h-full flex-col items-center gap-2 px-3 pt-3 ${
+            isTourActive ? 'pb-64' : 'pb-40'
+          }`}
+        >
           <div className={`w-full ${besidePanel}`}>
             <SceneToolbar
               mapMode={mapMode}
               activePreset={focus.preset}
               timeOfDay={timeOfDay}
               showLabels={showLabels}
+              weatherMode={weatherMode}
+              weatherPanelOpen={weatherPanelOpen}
+              weatherIcon={weatherIcon}
               isTourActive={isTourActive}
               isTourPlaying={isTourPlaying}
               isPanelOpen={panelOpen}
@@ -1277,6 +1486,7 @@ export default function App() {
               onFocusPreset={handleFocusPreset}
               onChangeTimeOfDay={setTimeOfDay}
               onToggleLabels={() => setShowLabels(!showLabels)}
+              onToggleWeatherPanel={toggleWeatherPanel}
               onToggleTour={toggleTour}
               onOpenPanel={() => togglePanel(true)}
               onOpenTemplates={() => {
@@ -1308,7 +1518,42 @@ export default function App() {
             </div>
           )}
 
-          <ToastStack toasts={toasts} onDismiss={dismissToast} />
+          <div className="relative min-h-0 w-full flex-1">
+            {/* Leaves the buttons on the right edge of the detailed map free. */}
+            <div
+              className={`absolute inset-y-0 left-0 ${besidePanel} ${
+                mapMode === 'detail' ? 'right-19' : 'right-0'
+              }`}
+            >
+              <WeatherBar
+                isOpen={weatherPanelOpen && !pickMode}
+                weatherMode={weatherMode}
+                manualWeather={manualWeather}
+                weatherSnapshot={weatherSnapshot}
+                weatherHourIndex={weatherHourIndex}
+                isLoading={isWeatherLoading}
+                errorMessage={hasWeatherFailed ? t('weather.error') : null}
+                isPlayingHours={isPlayingWeatherHours}
+                showWeatherBadges={showWeatherBadges}
+                focusedZoneId={focusedWeatherZone}
+                onClose={() => setWeatherPanelOpen(false)}
+                onChangeMode={changeWeatherMode}
+                onChangeManualWeather={setManualWeather}
+                onChangeHourIndex={(hourIndex) => {
+                  setIsPlayingWeatherHours(false);
+                  setWeatherHourIndex(hourIndex);
+                }}
+                onTogglePlayHours={() => setIsPlayingWeatherHours(!isPlayingWeatherHours)}
+                onToggleShowBadges={() => setShowWeatherBadges(!showWeatherBadges)}
+                onRefresh={() => loadWeather(true)}
+                onSelectZone={handleSelectWeatherZone}
+              />
+            </div>
+            {/* Positioned, so that messages show above the weather where both do not fit. */}
+            <div className="relative">
+              <ToastStack toasts={toasts} onDismiss={dismissToast} />
+            </div>
+          </div>
         </div>
       </div>
 

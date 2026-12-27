@@ -13,13 +13,22 @@ import type {
   TimeOfDay,
 } from '../../types/trip';
 import { useLatestCallback } from '../../hooks/useLatestCallback';
+import { sceneToLatLon } from '../../utils/geo';
 import { getTourStopState } from '../../utils/tourState';
+import { WEATHER_ZONES, getNearestWeatherZone, getZoneWeatherAtHour } from '../../utils/weather';
+import type {
+  RegionalWeatherSnapshot,
+  WeatherCondition,
+  WeatherMode,
+  WeatherZoneId,
+} from '../../utils/weather';
 import { Atmosphere } from './Atmosphere';
 import { CameraRig } from './CameraRig';
 import { DioramaWorld } from './DioramaWorld';
 import { Landmarks } from './Landmarks';
 import { RouteNetwork } from './RouteNetwork';
 import { TourVehicle } from './TourVehicle';
+import { WeatherEffects } from './WeatherEffects';
 
 export interface KyushuSceneProps {
   items: ItineraryItem[];
@@ -41,6 +50,16 @@ export interface KyushuSceneProps {
   followCamera: boolean;
   /** Pixels covered by UI on the left. The camera centres on what is left of the canvas. */
   insetLeft?: number;
+  /** Off by default: the plain, sunlit diorama. */
+  weatherMode?: WeatherMode;
+  /** Weather everywhere in the `manual` mode. */
+  manualWeather?: WeatherCondition;
+  /** Forecast for the `live` mode. */
+  weatherSnapshot?: RegionalWeatherSnapshot | null;
+  /** Index into the slots of the forecast. */
+  weatherHourIndex?: number;
+  /** Temperatures on the map in the `live` mode. On by default. */
+  showWeatherBadges?: boolean;
   onSelectItem: (id: string) => void;
   onPickLocation: (coords: [number, number, number], region: RegionId) => void;
   onUserCameraInteract?: () => void;
@@ -97,6 +116,65 @@ class SceneErrorBoundary extends Component<SceneErrorBoundaryProps, SceneErrorBo
 }
 
 /* -------------------------------------------------------------------------- */
+/* Weather                                                                     */
+/* -------------------------------------------------------------------------- */
+
+const PRESET_ZONES: Record<Exclude<CameraFocusPreset, 'all'>, WeatherZoneId> = {
+  korea: 'seoul',
+  seoul: 'seoul',
+  busan_jeju: 'busan',
+  kyushu: 'kyushu',
+  kansai: 'kansai',
+  kanto: 'kanto',
+  hokkaido: 'hokkaido',
+  okinawa: 'okinawa',
+};
+
+/** From the least to the most dramatic. */
+const DRAMA: WeatherCondition[] = [
+  'clear',
+  'partly_cloudy',
+  'cloudy',
+  'rain',
+  'sleet',
+  'fog',
+  'snow',
+  'heavy_rain',
+  'thunder',
+];
+
+/** The weather that most zones have. The more dramatic one wins a tie. */
+function getDominantCondition(snapshot: RegionalWeatherSnapshot | null, hourIndex: number): WeatherCondition | null {
+  const conditions = WEATHER_ZONES.flatMap(({ id }) => getZoneWeatherAtHour(snapshot, id, hourIndex)?.condition ?? []);
+  let dominant: WeatherCondition | null = null;
+  let most = 1;
+  for (const candidate of DRAMA) {
+    const count = conditions.filter((condition) => condition === candidate).length;
+    if (count >= most) [dominant, most] = [candidate, count];
+  }
+  return dominant;
+}
+
+/** Weather of the region in view. As for the camera, coordinates take precedence over a preset. */
+function getLiveCondition(
+  snapshot: RegionalWeatherSnapshot | null,
+  hourIndex: number,
+  focusPreset: CameraFocusPreset | null,
+  focusCoords: [number, number, number] | null,
+): WeatherCondition | null {
+  let zoneId: WeatherZoneId | null = null;
+  if (focusCoords) {
+    const { lat, lng } = sceneToLatLon(focusCoords[0], focusCoords[2]);
+    zoneId = getNearestWeatherZone(lat, lng);
+  } else if (focusPreset && focusPreset !== 'all') {
+    zoneId = PRESET_ZONES[focusPreset];
+  }
+  const local = zoneId && getZoneWeatherAtHour(snapshot, zoneId, hourIndex);
+  // Falls back to the whole map when the zone could not be loaded.
+  return local ? local.condition : getDominantCondition(snapshot, hourIndex);
+}
+
+/* -------------------------------------------------------------------------- */
 /* Scene                                                                       */
 /* -------------------------------------------------------------------------- */
 
@@ -136,6 +214,7 @@ function Exposure({ timeOfDay }: { timeOfDay: TimeOfDay }) {
 
 interface StaticWorldProps {
   timeOfDay: TimeOfDay;
+  activeWeather: WeatherCondition | null;
   locale: Locale;
   showLabels: boolean;
   hotelItems: ItineraryItem[];
@@ -146,6 +225,7 @@ interface StaticWorldProps {
 /** Memoized because `tourProgress` re-renders the scene every frame while touring. */
 const StaticWorld = memo(function StaticWorld({
   timeOfDay,
+  activeWeather,
   locale,
   showLabels,
   hotelItems,
@@ -154,7 +234,7 @@ const StaticWorld = memo(function StaticWorld({
 }: StaticWorldProps) {
   return (
     <Suspense fallback={null}>
-      <Atmosphere timeOfDay={timeOfDay} />
+      <Atmosphere timeOfDay={timeOfDay} activeWeather={activeWeather} />
       <DioramaWorld
         timeOfDay={timeOfDay}
         locale={locale}
@@ -184,6 +264,11 @@ export function KyushuScene({
   tourProgress,
   followCamera,
   insetLeft = 0,
+  weatherMode = 'off',
+  manualWeather = 'clear',
+  weatherSnapshot = null,
+  weatherHourIndex = 0,
+  showWeatherBadges = true,
   onSelectItem,
   onPickLocation,
   onUserCameraInteract,
@@ -194,6 +279,12 @@ export function KyushuScene({
   const handleUserInteract = useLatestCallback(onUserCameraInteract);
 
   const hotelItems = useMemo(() => items.filter((item) => item.category === 'hotel'), [items]);
+
+  const activeWeather = useMemo(() => {
+    if (weatherMode === 'off') return null;
+    if (weatherMode === 'manual') return manualWeather;
+    return getLiveCondition(weatherSnapshot, weatherHourIndex, focusPreset, focusCoords);
+  }, [weatherMode, manualWeather, weatherSnapshot, weatherHourIndex, focusPreset, focusCoords]);
 
   // The destination as soon as the vehicle sets off, the same stop the tour bar shows.
   const activeTourIndex =
@@ -209,6 +300,7 @@ export function KyushuScene({
           <Exposure timeOfDay={timeOfDay} />
           <StaticWorld
             timeOfDay={timeOfDay}
+            activeWeather={activeWeather}
             locale={locale}
             showLabels={showLabels}
             hotelItems={hotelItems}
@@ -241,6 +333,16 @@ export function KyushuScene({
             isTourPlaying={isTourPlaying}
             vehiclePosRef={vehiclePosRef}
             onUserInteract={handleUserInteract}
+          />
+          {/* After CameraRig, so that the weather moves with the view in the same frame. */}
+          <WeatherEffects
+            weatherMode={weatherMode}
+            manualWeather={manualWeather}
+            weatherSnapshot={weatherSnapshot}
+            weatherHourIndex={weatherHourIndex}
+            showWeatherBadges={showWeatherBadges}
+            timeOfDay={timeOfDay}
+            locale={locale}
           />
         </Canvas>
       </SceneErrorBoundary>

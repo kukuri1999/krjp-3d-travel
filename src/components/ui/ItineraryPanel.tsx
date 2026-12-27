@@ -46,9 +46,20 @@ import {
   toKRW,
 } from '../../utils/storage';
 import { computeHaversineKm, formatDistance, getItemLatLng } from '../../utils/streetRouting';
+import {
+  buildManualWeatherPoint,
+  getWeatherForStop,
+  WEATHER_META,
+} from '../../utils/weather';
+import type {
+  RegionalWeatherSnapshot,
+  WeatherCondition,
+  WeatherMode,
+} from '../../utils/weather';
 import { BudgetPanel, TemplateList } from './BudgetPanel';
 import type { BudgetPanelProps } from './BudgetPanel';
 import type { ItemKind } from './ItemModal';
+import { WeatherAttribution } from './WeatherBar';
 
 type PanelTab = 'timeline' | 'budget' | 'checklist';
 type TripMeta = Pick<
@@ -72,6 +83,12 @@ export interface ItineraryPanelProps
   selectedDay: DayNumber | 'all';
   selectedItemId: string | null;
   mapMode: '3d' | 'detail';
+  /** Adds the weather to every stop unless it is off. */
+  weatherMode?: WeatherMode;
+  manualWeather?: WeatherCondition;
+  weatherSnapshot?: RegionalWeatherSnapshot | null;
+  /** The hour shown for stops that the forecast does not reach. */
+  weatherHourIndex?: number;
   activeTab: PanelTab;
   onTabChange: (tab: PanelTab) => void;
   onSelectDay: (day: DayNumber | 'all') => void;
@@ -110,6 +127,11 @@ const EMPTY_TITLE: Record<Locale, string> = {
   ja: 'まだ予定がありません',
 };
 const MOVE_TO_DAY: Record<Locale, string> = { ko: '다른 일차로 이동', ja: '別の日へ移動' };
+
+const NOT_AT_STOP_TIME: Record<Locale, string> = {
+  ko: '일정 시각의 예보가 아직 없어 선택한 시각의 날씨를 표시',
+  ja: '予定時刻の予報がまだないため、選択中の時刻の天気を表示',
+};
 
 const NEARBY_DETAIL: Record<Locale, string> = { ko: '주변 상세 지도', ja: '周辺の詳細地図' };
 
@@ -723,6 +745,10 @@ function Timeline(props: ItineraryPanelProps) {
             </section>
           );
         })}
+
+        {props.weatherMode === 'live' && props.weatherSnapshot && visibleItems.length > 0 && (
+          <WeatherAttribution className="text-center" />
+        )}
       </div>
     </div>
   );
@@ -982,6 +1008,60 @@ function RouteConnector({ from, to }: { from: ItineraryItem; to: ItineraryItem }
   );
 }
 
+type StopWeatherProps = Pick<
+  ItineraryPanelProps,
+  'trip' | 'weatherMode' | 'manualWeather' | 'weatherSnapshot' | 'weatherHourIndex'
+> & { item: ItineraryItem };
+
+/** Weather at a stop. Dashed when it is not for the hour in which the trip gets there. */
+function StopWeather({
+  trip,
+  item,
+  weatherMode = 'off',
+  manualWeather = 'clear',
+  weatherSnapshot = null,
+  weatherHourIndex = 0,
+}: StopWeatherProps) {
+  const { locale, t } = useLocale();
+  if (weatherMode === 'off') return null;
+  const isManual = weatherMode === 'manual';
+  const point = isManual
+    ? buildManualWeatherPoint(manualWeather)
+    : getWeatherForStop(weatherSnapshot, item, trip.startDate, weatherHourIndex);
+  if (!point) return null;
+
+  const hour = item.time.split(':')[0].padStart(2, '0');
+  // NaN without a date or time, which equals nothing.
+  const plannedMs =
+    Date.parse(`${trip.startDate}T${hour}:00:00+09:00`) + (item.day - 1) * 86_400_000;
+  const isPlannedHour = !isManual && Date.parse(point.timeIso) === plannedMs;
+  const description = [
+    isManual && t('weather.modeManual'),
+    t(`weather.${point.condition}`),
+    `${Math.round(point.tempC)}°C`,
+    t('weather.precip', { mm: point.precipMm.toFixed(1) }),
+    `${point.localLabel} KST/JST`,
+    !isManual && !isPlannedHour && NOT_AT_STOP_TIME[locale],
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  return (
+    <span
+      role="img"
+      aria-label={description}
+      title={description}
+      className={`shrink-0 rounded-full border px-1.5 py-0.5 text-xs font-bold whitespace-nowrap tabular-nums ${
+        isPlannedHour
+          ? 'border-sky-200 bg-sky-50 text-sky-900'
+          : 'border-dashed border-slate-300 bg-white text-slate-600'
+      }`}
+    >
+      {WEATHER_META[point.condition].emoji} {Math.round(point.tempC)}°C
+    </span>
+  );
+}
+
 /** Without a Google query the exact GPS spot beats the name, which may be private wording. */
 function getPlaceUrl(item: ItineraryItem, locale: Locale): string {
   const { googleQuery, locationName, lat, lng } = item;
@@ -1001,6 +1081,10 @@ interface StopCardProps
     | 'onMoveItem'
     | 'onMoveItemToDay'
     | 'onToggleComplete'
+    | 'weatherMode'
+    | 'manualWeather'
+    | 'weatherSnapshot'
+    | 'weatherHourIndex'
   > {
   item: ItineraryItem;
   sequence: number;
@@ -1033,6 +1117,10 @@ function StopCard({
   onMoveItem,
   onMoveItemToDay,
   onToggleComplete,
+  weatherMode,
+  manualWeather,
+  weatherSnapshot,
+  weatherHourIndex,
 }: StopCardProps) {
   const { locale, t } = useLocale();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -1103,6 +1191,14 @@ function StopCard({
         >
           {localizedLabel(category, locale)}
         </span>
+        <StopWeather
+          trip={trip}
+          item={item}
+          weatherMode={weatherMode}
+          manualWeather={manualWeather}
+          weatherSnapshot={weatherSnapshot}
+          weatherHourIndex={weatherHourIndex}
+        />
         <button
           type="button"
           aria-pressed={item.completed === true}

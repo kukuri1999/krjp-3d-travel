@@ -25,6 +25,7 @@ import {
   latLonToScene,
 } from '../../utils/geo';
 import {
+  HAS_STREET_ROUTER,
   fetchStreetRoute,
   formatDistance,
   formatDurationMin,
@@ -75,29 +76,60 @@ interface BaseLayer {
   options: L.TileLayerOptions;
 }
 
-/** OpenStreetMap is the default for crisp native Korean/Japanese street & station names; all 3 require zero API keys. */
+const GSI_CREDIT =
+  '出典：<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a> (CC BY 4.0)';
+
+/*
+ * Operators can switch to tile hosts of their own. Those usually ask for a credit too, which goes
+ * into the matching attribution variable as HTML.
+ */
+const CUSTOM_OSM_TILE_URL = (import.meta.env.VITE_OSM_TILE_URL as string | undefined)?.trim();
+const OSM_TILE_URL = CUSTOM_OSM_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const OSM_TILE_CREDIT = (import.meta.env.VITE_OSM_TILE_ATTRIBUTION as string | undefined)?.trim();
+
+const CUSTOM_SAT_TILE_URL = (
+  import.meta.env.VITE_SATELLITE_TILE_URL as string | undefined
+)?.trim();
+const SAT_TILE_URL =
+  CUSTOM_SAT_TILE_URL || 'https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg';
+const SAT_TILE_CREDIT = (
+  import.meta.env.VITE_SATELLITE_TILE_ATTRIBUTION as string | undefined
+)?.trim();
+
+/**
+ * None of these need an API key. OpenStreetMap is the default because it covers both countries with
+ * native street and station names. The other two come from the Geospatial Information Authority of
+ * Japan and have no detail outside of Japan.
+ */
 const BASE_LAYERS: BaseLayer[] = [
   {
     id: 'osm',
     label: 'detailMap.layerOsm',
     Icon: Route,
-    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    options: { maxZoom: MAX_ZOOM, attribution: `© ${OSM_LINK} contributors` },
+    url: OSM_TILE_URL,
+    options: {
+      maxZoom: MAX_ZOOM,
+      attribution: [`© ${OSM_LINK} contributors`, OSM_TILE_CREDIT].filter(Boolean).join(' · '),
+    },
   },
   {
     id: 'voyager',
     label: 'detailMap.layerVoyager',
     Icon: MapIcon,
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
-    options: { maxNativeZoom: 18, maxZoom: MAX_ZOOM, attribution: '© Esri · © OpenStreetMap' },
+    url: 'https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png',
+    // Tiles end at 18. Enlarging them beyond that beats a blank map.
+    options: { maxNativeZoom: 18, maxZoom: MAX_ZOOM, attribution: GSI_CREDIT },
   },
   {
     id: 'satellite',
     label: 'detailMap.layerSatellite',
     Icon: Satellite,
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    // ArcGIS puts the row before the column. The imagery ends at 18. Enlarging it beyond that beats a blank map.
-    options: { maxNativeZoom: 18, maxZoom: MAX_ZOOM, attribution: '© Esri' },
+    url: SAT_TILE_URL,
+    options: {
+      maxNativeZoom: 18,
+      maxZoom: MAX_ZOOM,
+      attribution: CUSTOM_SAT_TILE_URL ? SAT_TILE_CREDIT : GSI_CREDIT,
+    },
   },
 ];
 
@@ -337,15 +369,16 @@ function buildLegs(items: ItineraryItem[]): Leg[] {
   });
 }
 
-/** The public routing server is shared, and queued requests would run into their timeout. */
+/** Keeps the load on the routing server low. Queued requests would run into their timeout. */
 const PARALLEL_REQUESTS = 3;
 
-/** Street routes that have arrived so far, by `routeKey`. */
+/** Street routes that have arrived so far, by `routeKey`. Stays empty without a routing server. */
 function useStreetRoutes(legs: Leg[]): Record<string, StreetRouteResult> {
   const [routes, setRoutes] = useState<Record<string, StreetRouteResult>>({});
   const loaded = useRef(new Set<string>());
 
   useEffect(() => {
+    if (!HAS_STREET_ROUTER) return;
     const controller = new AbortController();
     const { signal } = controller;
     const queue = legs.filter(
@@ -1332,7 +1365,7 @@ export function DetailedStreetMap({
                 type="button"
                 aria-pressed={id === baseLayerId}
                 onClick={() => setBaseLayerId(id)}
-                className={`flex min-h-12 w-17 flex-col items-center justify-center gap-0.5 text-[11px] leading-tight font-bold whitespace-nowrap ${controlClass} ${
+                className={`flex min-h-12 w-17 flex-col items-center justify-center gap-0.5 px-1 text-[11px] leading-tight font-bold break-keep ${controlClass} ${
                   id === baseLayerId ? 'bg-sky-700 text-white' : 'text-slate-700 hover:bg-white'
                 }`}
               >

@@ -138,6 +138,33 @@ const KO = {
   'toolbar.openPanelShort': '일정',
   'toolbar.closePanel': '일정 패널 접기',
   'toolbar.more': '더 보기',
+  'toolbar.weather': '날씨',
+
+  // Hourly weather
+  'weather.title': '1시간 단위 날씨 · 3D 기상 효과',
+  'weather.modeOff': '끄기',
+  'weather.modeLive': '실시간 예보',
+  'weather.modeManual': '날씨 체험',
+  'weather.clear': '맑음',
+  'weather.partly_cloudy': '구름 조금',
+  'weather.cloudy': '흐림',
+  'weather.fog': '안개',
+  'weather.rain': '비',
+  'weather.heavy_rain': '폭우',
+  'weather.thunder': '뇌우',
+  'weather.snow': '눈',
+  'weather.sleet': '진눈깨비',
+  'weather.loading': '실시간 기상 예보 불러오는 중...',
+  'weather.error': '실시간 날씨를 불러오지 못했어요. 수동 체험 모드는 바로 사용할 수 있어요.',
+  'weather.refresh': '새로고침',
+  'weather.playHours': '1시간씩 재생',
+  'weather.pauseHours': '일시정지',
+  'weather.showBadges': '지도 기온 배지',
+  'weather.precip': '강수 {mm}mm/h',
+  'weather.wind': '풍속 {ms}m/s',
+  'weather.attribution': '기상 데이터: MET Norway (CC BY 4.0)',
+  'weather.hourStep': '+{hours}시간',
+  'weather.now': '현재',
 
   // Panel
   'panel.label': '여행 일정',
@@ -347,9 +374,9 @@ const KO = {
   'panel.dragHint': '카드를 드래그해 순서나 일차를 바꿀 수 있어요',
 
   // Detailed street map
-  'detailMap.layerVoyager': '여행 지도',
+  'detailMap.layerVoyager': '일본 국토지리원',
   'detailMap.layerOsm': '상세 도로',
-  'detailMap.layerSatellite': '위성',
+  'detailMap.layerSatellite': '항공 위성(일본)',
   'detailMap.pickBanner': '상세 지도에서 정확한 건물·도로 위치를 클릭하세요 (확대/이동 가능)',
   'detailMap.emptyHint':
     '일정을 추가하거나 지역 템플릿을 선택하면 실제 도로·역·이동 방향이 표시됩니다.',
@@ -399,6 +426,11 @@ const KO = {
   'budget.fetchingRate': '조회 중...',
   'budget.liveRateUpdated': '실시간 환율 적용됨 (100엔 = {rate}원 · {date})',
   'budget.liveRateFailed': '실시간 환율을 불러오지 못했어요. 직접 입력해 주세요.',
+
+  // Licences and data sources
+  'license.title': '오픈소스 및 데이터 출처 (상업용 라이선스 준수)',
+  'license.summary':
+    '상업용 허용 오픈소스 라이브러리(MIT·BSD·ISC·Apache-2.0)와 공개 데이터 출처를 안내합니다.',
 
   // Backup
   'backup.title': '백업과 데이터',
@@ -705,6 +737,33 @@ const JA: Record<TranslationKey, string> = {
   'toolbar.openPanelShort': '予定',
   'toolbar.closePanel': 'スケジュールパネルを閉じる',
   'toolbar.more': 'もっと見る',
+  'toolbar.weather': '天気',
+
+  // Hourly weather
+  'weather.title': '1時間ごとの天気・3D気象',
+  'weather.modeOff': 'オフ',
+  'weather.modeLive': '1時間予報',
+  'weather.modeManual': '天気テスト',
+  'weather.clear': '晴れ',
+  'weather.partly_cloudy': '晴れ時々曇り',
+  'weather.cloudy': '曇り',
+  'weather.fog': '霧',
+  'weather.rain': '雨',
+  'weather.heavy_rain': '大雨',
+  'weather.thunder': '雷雨',
+  'weather.snow': '雪',
+  'weather.sleet': 'みぞれ',
+  'weather.loading': '天気予報を取得中...',
+  'weather.error': 'リアルタイム天気を取得できませんでした。手動モードは利用できます。',
+  'weather.refresh': '更新',
+  'weather.playHours': '1時間ずつ再生',
+  'weather.pauseHours': '一時停止',
+  'weather.showBadges': '地図の気温表示',
+  'weather.precip': '降水 {mm}mm/h',
+  'weather.wind': '風速 {ms}m/s',
+  'weather.attribution': '気象データ: MET Norway (CC BY 4.0)',
+  'weather.hourStep': '+{hours}時間',
+  'weather.now': '現在',
 
   // Panel
   'panel.label': '旅行スケジュール',
@@ -915,9 +974,9 @@ const JA: Record<TranslationKey, string> = {
   'panel.dragHint': 'カードをドラッグして順番や日程を変更できます',
 
   // Detailed street map
-  'detailMap.layerVoyager': '旅行マップ',
+  'detailMap.layerVoyager': '地理院地図',
   'detailMap.layerOsm': '詳細道路',
-  'detailMap.layerSatellite': '衛星',
+  'detailMap.layerSatellite': '航空写真',
   'detailMap.pickBanner':
     '詳細地図で正確な建物・道路の位置をクリックしてください（拡大・移動可）',
   'detailMap.emptyHint':
@@ -968,6 +1027,11 @@ const JA: Record<TranslationKey, string> = {
   'budget.fetchingRate': '取得中...',
   'budget.liveRateUpdated': '最新レートを反映しました（100円 = {rate}ウォン・{date}）',
   'budget.liveRateFailed': '最新レートの取得に失敗しました。手入力してください。',
+
+  // Licences and data sources
+  'license.title': 'オープンソース・データ出典（商用利用対応）',
+  'license.summary':
+    '商用利用可能なオープンソースライブラリ（MIT・BSD・ISC・Apache-2.0）とデータ出典を案内しています。',
 
   // Backup
   'backup.title': 'バックアップとデータ',

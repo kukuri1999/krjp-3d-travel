@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { buildRealRouteWaypoints, isAirborneLeg } from '../data/realRoutes';
 import type { ItineraryItem, Locale, TransportType } from '../types/trip';
 import { sceneToLatLon } from './geo';
@@ -11,7 +12,7 @@ export interface StreetRouteResult {
   /** [lat, lng] pairs, ready for a Leaflet polyline. */
   latLngs: [number, number][];
   distanceKm: number;
-  /** Only known for routes from OSRM. */
+  /** Estimated from typical speeds, or from OSRM. Unknown for flights and ferries. */
   durationMin?: number;
   source: 'osrm' | 'graph' | 'flight' | 'ferry';
 }
@@ -113,6 +114,39 @@ function buildFlightArc(from: LatLng, to: LatLng): LatLng[] {
   });
 }
 
+const WALKING_KMH = 4.8;
+const TRAIN_KMH = 85;
+const SHINKANSEN_KMH = 210;
+/** Cars and buses speed up from city streets to expressways as the distance grows. */
+const ROAD_KMH = { city: 45, expressway: 65 };
+const CITY_MAX_KM = 10;
+const EXPRESSWAY_MIN_KM = 100;
+
+function getTypicalKmh(transport: TransportType, distanceKm: number): number | null {
+  switch (transport) {
+    case 'walk':
+      return WALKING_KMH;
+    case 'car':
+    case 'bus': {
+      const share = (distanceKm - CITY_MAX_KM) / (EXPRESSWAY_MIN_KM - CITY_MAX_KM);
+      const { city, expressway } = ROAD_KMH;
+      return city + (expressway - city) * Math.min(1, Math.max(0, share));
+    }
+    case 'train':
+      return TRAIN_KMH;
+    case 'shinkansen':
+      return SHINKANSEN_KMH;
+    case 'flight':
+    case 'ferry':
+      return null;
+  }
+}
+
+function estimateDurationMin(transport: TransportType, distanceKm: number): number | undefined {
+  const kmh = getTypicalKmh(transport, distanceKm);
+  return kmh === null ? undefined : (distanceKm / kmh) * 60;
+}
+
 /**
  * Route between two stops without any network access, so a map can draw every leg on its first
  * frame. Starts and ends exactly at the stops.
@@ -140,9 +174,11 @@ export function getInstantRoutePreview(
       return [lat, lng];
     });
   const latLngs = [start, ...between, end];
+  const distanceKm = computePolylineKm(latLngs);
   return {
     latLngs,
-    distanceKm: computePolylineKm(latLngs),
+    distanceKm,
+    durationMin: estimateDurationMin(transport, distanceKm),
     source: transport === 'ferry' ? 'ferry' : 'graph',
   };
 }
@@ -151,12 +187,17 @@ export function getInstantRoutePreview(
 /* Street routes from OSRM                                                     */
 /* -------------------------------------------------------------------------- */
 
-const OSRM_URL = 'https://router.project-osrm.org/route/v1';
+/**
+ * OSRM server run or licensed by the operator, e.g. "https://osrm.example.com". There is no default
+ * on purpose: the public demo server is not meant for production or commercial use.
+ */
+const CUSTOM_OSRM_BASE = (import.meta.env.VITE_OSRM_BASE_URL as string | undefined)?.trim();
+/** False when every route comes from the built-in graph and `fetchStreetRoute` adds nothing. */
+export const HAS_STREET_ROUTER = Boolean(CUSTOM_OSRM_BASE);
+
 const OSRM_TIMEOUT_MS = 4000;
 const OSRM_MIN_KM = 0.04;
 const OSRM_MAX_KM = 450;
-/** The public OSRM server answers `foot` requests with driving times, so walks are timed here. */
-const WALKING_KM_PER_MIN = 4.8 / 60;
 
 type OsrmProfile = 'foot' | 'driving';
 
@@ -195,7 +236,9 @@ function parseOsrmRoute(data: unknown, profile: OsrmProfile): StreetRouteResult 
     latLngs.push([lat, lng]);
   }
   const distanceKm = route.distance / 1000;
-  const durationMin = profile === 'foot' ? distanceKm / WALKING_KM_PER_MIN : route.duration / 60;
+  // Servers with only a car profile answer `foot` requests with driving times.
+  const durationMin =
+    profile === 'foot' ? estimateDurationMin('walk', distanceKm) : route.duration / 60;
   return { latLngs, distanceKm, durationMin, source: 'osrm' };
 }
 
@@ -253,7 +296,8 @@ function waitForRoute(
 }
 
 /**
- * Route along real streets for walks, cars and buses, and the instant preview for everything else.
+ * Route along real streets for walks, cars and buses when an OSRM server is configured, and the
+ * instant preview for everything else. Without one there are no network requests at all.
  * Never rejects: any failure, timeout or abort resolves to the preview. Finished routes are cached
  * and identical legs share one request. Failed ones are tried again on the next call.
  */
@@ -265,7 +309,7 @@ export async function fetchStreetRoute(
 ): Promise<StreetRouteResult> {
   const fallback = getInstantRoutePreview(from, to, transport);
   const profile = getOsrmProfile(transport);
-  if (!profile || fallback.source === 'flight' || signal?.aborted) return fallback;
+  if (!CUSTOM_OSRM_BASE || !profile || fallback.source === 'flight' || signal?.aborted) return fallback;
 
   const start = getItemLatLng(from);
   const end = getItemLatLng(to);
@@ -277,7 +321,7 @@ export async function fetchStreetRoute(
   if (cached) return cached;
 
   const url =
-    `${OSRM_URL}/${profile}/${start[1]},${start[0]};${end[1]},${end[0]}` +
+    `${CUSTOM_OSRM_BASE.replace(/\/+$/, '')}/route/v1/${profile}/${start[1]},${start[0]};${end[1]},${end[0]}` +
     '?overview=full&geometries=geojson';
   const pending = pendingRoutes.get(key) ?? startRequest(key, url, profile);
   return (await waitForRoute(key, pending, signal)) ?? fallback;
