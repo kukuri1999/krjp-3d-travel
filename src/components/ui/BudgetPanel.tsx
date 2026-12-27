@@ -7,9 +7,13 @@ import {
   Link2,
   LayoutTemplate,
   ListChecks,
+  Minus,
   Plus,
+  Printer,
+  RefreshCw,
   Trash2,
   Upload,
+  Users,
   Wallet,
   X,
 } from 'lucide-react';
@@ -24,12 +28,19 @@ import type {
   TripTemplateId,
   TripTemplateMeta,
 } from '../../types/trip';
-import { formatJPY, formatKRW, toJPY, toKRW } from '../../utils/storage';
+import {
+  fetchLiveJpyToKrwRate,
+  formatJPY,
+  formatKRW,
+  toJPY,
+  toKRW,
+} from '../../utils/storage';
 
 export interface BudgetPanelProps {
   mode: 'budget' | 'checklist';
   trip: TripData;
   onUpdateExchangeRate: (rate: number) => void;
+  onUpdateTravelers: (travelers: number) => void;
   onToggleChecklist: (id: string) => void;
   onAddChecklist: (text: string, category: ChecklistCategory) => void;
   onDeleteChecklist: (id: string) => void;
@@ -37,7 +48,11 @@ export interface BudgetPanelProps {
   onImportJson: (file: File) => void;
   onApplyTemplate: (id: TripTemplateId) => void;
   onOpenShare: () => void;
+  onOpenPrint: () => void;
+  onNotify?: (message: string, tone?: 'info' | 'success' | 'error') => void;
 }
+
+const MAX_TRAVELERS = 20;
 
 const BUDGET_CATEGORIES: CategoryType[] = [
   'flight',
@@ -49,7 +64,7 @@ const BUDGET_CATEGORIES: CategoryType[] = [
   'shopping',
 ];
 
-const CHECKLIST_GROUPS: { key: ChecklistCategory; emoji: string }[] = [
+export const CHECKLIST_GROUPS: { key: ChecklistCategory; emoji: string }[] = [
   { key: 'docs', emoji: '🛂' },
   { key: 'transit', emoji: '📶' },
   { key: 'clothes', emoji: '🧳' },
@@ -82,6 +97,12 @@ const SHARE_BY_URL: Record<Locale, string> = {
   ko: 'URL로 일정 공유하기',
   ja: 'URLでプランを共有する',
 };
+const PRINT_ITINERARY: Record<Locale, string> = {
+  ko: '일정표 인쇄 / PDF',
+  ja: '旅程表を印刷 / PDF',
+};
+const FEWER_TRAVELERS: Record<Locale, string> = { ko: '인원 줄이기', ja: '人数を減らす' };
+const MORE_TRAVELERS: Record<Locale, string> = { ko: '인원 늘리기', ja: '人数を増やす' };
 
 const CARD = 'rounded-2xl border border-slate-200/70 bg-white/80 p-4 shadow-sm';
 const FOCUS_RING =
@@ -102,13 +123,16 @@ export function BudgetPanel(props: BudgetPanelProps) {
 function BudgetView({
   trip,
   onUpdateExchangeRate,
+  onUpdateTravelers,
   onExportJson,
   onImportJson,
   onApplyTemplate,
   onOpenShare,
+  onOpenPrint,
+  onNotify,
 }: BudgetPanelProps) {
   const { locale, t } = useLocale();
-  const { items, exchangeRate, dayCount, dayThemes } = trip;
+  const { items, exchangeRate, dayCount, dayThemes, travelers = 1 } = trip;
 
   const sumKRW = (predicate: (item: TripData['items'][number]) => boolean) =>
     items
@@ -116,6 +140,7 @@ function BudgetView({
       .reduce((sum, item) => sum + toKRW(item.cost, item.currency, exchangeRate), 0);
 
   const total = sumKRW(() => true);
+  const totalJPY = toJPY(total, 'KRW', exchangeRate);
   const byDay = Array.from({ length: dayCount }, (_, index) => {
     const day = index + 1;
     return { day, amount: sumKRW((item) => item.day === day) };
@@ -137,11 +162,23 @@ function BudgetView({
           {formatKRW(total)}
         </p>
         <p className="mt-0.5 text-sm font-medium text-slate-600 tabular-nums">
-          {t('budget.approx', { amount: formatJPY(toJPY(total, 'KRW', exchangeRate)) })}
+          {t('budget.approx', { amount: formatJPY(totalJPY) })}
         </p>
+        <TravelersStepper travelers={travelers} onChange={onUpdateTravelers} />
+        {travelers > 1 && (
+          <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 rounded-xl bg-rose-600 px-3 py-2 text-white tabular-nums">
+            <p className="text-xs font-bold">{t('budget.perPerson')}</p>
+            <p className="text-lg font-extrabold">
+              {formatKRW(total / travelers)}{' '}
+              <span className="text-xs font-semibold">
+                {t('budget.approx', { amount: formatJPY(totalJPY / travelers) })}
+              </span>
+            </p>
+          </div>
+        )}
       </section>
 
-      <ExchangeRateBox rate={exchangeRate} onChange={onUpdateExchangeRate} />
+      <ExchangeRateBox rate={exchangeRate} onChange={onUpdateExchangeRate} onNotify={onNotify} />
 
       <section className={CARD}>
         <h3 className="mb-3 text-sm font-bold text-slate-800">{t('budget.byDay')}</h3>
@@ -191,6 +228,7 @@ function BudgetView({
         onExportJson={onExportJson}
         onImportJson={onImportJson}
         onOpenShare={onOpenShare}
+        onOpenPrint={onOpenPrint}
       />
 
       <section className={CARD}>
@@ -216,11 +254,93 @@ function Bar({ ratio, color }: { ratio: number; color: string }) {
   );
 }
 
-function ExchangeRateBox({ rate, onChange }: { rate: number; onChange: (rate: number) => void }) {
+function TravelersStepper({
+  travelers,
+  onChange,
+}: {
+  travelers: number;
+  onChange: (travelers: number) => void;
+}) {
+  const { locale, t } = useLocale();
+  const headingId = useId();
+  const buttonClass = `grid size-10 place-items-center rounded-lg text-slate-700 transition-colors hover:bg-rose-50 hover:text-rose-700 disabled:pointer-events-none disabled:text-slate-300 ${FOCUS_RING}`;
+
+  return (
+    <div
+      role="group"
+      aria-labelledby={headingId}
+      className="mt-3 flex items-center justify-between gap-2 border-t border-rose-200/70 pt-3"
+    >
+      <h4 id={headingId} className="flex items-center gap-1.5 text-sm font-semibold text-slate-600">
+        <Users className="size-4 text-rose-600" aria-hidden />
+        {t('budget.travelers')}
+      </h4>
+      <div className="flex items-center rounded-xl border border-slate-200 bg-white p-0.5">
+        <button
+          type="button"
+          disabled={travelers <= 1}
+          onClick={() => onChange(travelers - 1)}
+          aria-label={FEWER_TRAVELERS[locale]}
+          className={buttonClass}
+        >
+          <Minus className="size-4" aria-hidden />
+        </button>
+        <span
+          aria-live="polite"
+          className="min-w-12 text-center text-base font-bold text-slate-900 tabular-nums"
+        >
+          {t('budget.travelerUnit', { count: travelers })}
+        </span>
+        <button
+          type="button"
+          disabled={travelers >= MAX_TRAVELERS}
+          onClick={() => onChange(travelers + 1)}
+          aria-label={MORE_TRAVELERS[locale]}
+          className={buttonClass}
+        >
+          <Plus className="size-4" aria-hidden />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ExchangeRateBox({
+  rate,
+  onChange,
+  onNotify,
+}: {
+  rate: number;
+  onChange: (rate: number) => void;
+  onNotify: BudgetPanelProps['onNotify'];
+}) {
   const { t } = useLocale();
   // Non-null only while the field is being edited, so outside updates show through otherwise.
   const [draft, setDraft] = useState<string | null>(null);
   const rateAtFocus = useRef(rate);
+  const [isFetching, setIsFetching] = useState(false);
+  const request = useRef<AbortController | null>(null);
+
+  useEffect(() => () => request.current?.abort(), []);
+
+  const handleFetchRate = async () => {
+    const controller = new AbortController();
+    request.current = controller;
+    setIsFetching(true);
+    try {
+      const { ratePer100Jpy, date } = await fetchLiveJpyToKrwRate(controller.signal);
+      if (controller.signal.aborted) return;
+      // Replaces whatever was typed in the meantime.
+      setDraft(null);
+      rateAtFocus.current = ratePer100Jpy;
+      onChange(ratePer100Jpy);
+      onNotify?.(t('budget.liveRateUpdated', { rate: ratePer100Jpy, date }), 'success');
+    } catch {
+      if (!controller.signal.aborted) onNotify?.(t('budget.liveRateFailed'), 'error');
+    } finally {
+      if (!controller.signal.aborted) setIsFetching(false);
+    }
+  };
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     const text = event.target.value.replace(/[^\d.]/g, '');
@@ -236,8 +356,8 @@ function ExchangeRateBox({ rate, onChange }: { rate: number; onChange: (rate: nu
   };
 
   return (
-    <section className={`${CARD} flex flex-wrap items-center justify-between gap-x-3 gap-y-2`}>
-      <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800">
+    <section className={`${CARD} flex flex-wrap items-center justify-between gap-2`}>
+      <h3 className="flex w-full items-center gap-1.5 text-sm font-bold text-slate-800">
         <ArrowLeftRight className="size-4 text-rose-600" aria-hidden />
         {t('budget.rate')}
       </h3>
@@ -261,6 +381,15 @@ function ExchangeRateBox({ rate, onChange }: { rate: number; onChange: (rate: nu
         />
         {t('budget.rateSuffix')}
       </label>
+      <button
+        type="button"
+        disabled={isFetching}
+        onClick={handleFetchRate}
+        className={`flex h-10 items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 text-xs font-bold whitespace-nowrap text-sky-900 transition-colors hover:border-sky-300 hover:bg-sky-100 disabled:cursor-progress disabled:opacity-70 ${FOCUS_RING}`}
+      >
+        <RefreshCw className={`size-3.5 ${isFetching ? 'animate-spin' : ''}`} aria-hidden />
+        {t(isFetching ? 'budget.fetchingRate' : 'budget.fetchLiveRate')}
+      </button>
     </section>
   );
 }
@@ -269,7 +398,8 @@ function BackupSection({
   onExportJson,
   onImportJson,
   onOpenShare,
-}: Pick<BudgetPanelProps, 'onExportJson' | 'onImportJson' | 'onOpenShare'>) {
+  onOpenPrint,
+}: Pick<BudgetPanelProps, 'onExportJson' | 'onImportJson' | 'onOpenShare' | 'onOpenPrint'>) {
   const { locale, t } = useLocale();
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -296,6 +426,15 @@ function BackupSection({
         >
           <Link2 className="size-4" aria-hidden />
           {SHARE_BY_URL[locale]}
+        </button>
+        <button
+          type="button"
+          onClick={onOpenPrint}
+          aria-haspopup="dialog"
+          className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-slate-800 px-3 text-sm font-bold text-white transition-colors hover:bg-slate-900 ${FOCUS_RING}`}
+        >
+          <Printer className="size-4" aria-hidden />
+          {PRINT_ITINERARY[locale]}
         </button>
         <button type="button" onClick={onExportJson} className={buttonClass}>
           <Download className="size-4" aria-hidden />

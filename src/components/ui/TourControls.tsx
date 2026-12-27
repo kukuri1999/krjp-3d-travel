@@ -3,6 +3,7 @@ import { Compass, MapPin, Pause, Play, RotateCcw, SkipBack, SkipForward, Video }
 import { getDayColor, TRANSPORT_META } from '../../data/presets';
 import { localizedLabel, useLocale } from '../../i18n/LocaleContext';
 import type { DayNumber, ItineraryItem, TripData } from '../../types/trip';
+import { getTourStopState } from '../../utils/tourState';
 import { formatFlight, formatHotel } from './ItineraryPanel';
 
 export interface TourControlsProps {
@@ -74,11 +75,10 @@ export function TourControls({
 }: TourControlsProps) {
   const { locale, t } = useLocale();
   const lastIndex = Math.max(0, items.length - 1);
-  const progress = Math.min(Math.max(tourProgress, 0), lastIndex);
-  // The epsilon keeps 2.9999 from accumulated frame steps on stop 3.
-  const index = Math.floor(progress + 1e-3);
-  const current = items.at(index);
-  const next = progress - index > 1e-3 ? items.at(index + 1) : undefined;
+  // On the way from B to C, `current` is already C and `origin` is B.
+  const { progress, activeIndex, fromIndex } = getTourStopState(tourProgress, items.length);
+  const current = items.at(activeIndex);
+  const origin = fromIndex === null ? undefined : items.at(fromIndex);
 
   const segments = getDaySegments(items);
   const percent = lastIndex > 0 ? (progress / lastIndex) * 100 : 0;
@@ -99,14 +99,16 @@ export function TourControls({
   }
 
   const dayColor = getDayColor(current.day);
-  const details =
-    (current.flightMeta && formatFlight(current.flightMeta)) ||
-    (current.hotelMeta && formatHotel(current.hotelMeta, t));
-  const nextRoute =
-    next &&
-    ((next.flightMeta && formatFlight(next.flightMeta)) ||
-      next.routeSummary ||
-      localizedLabel(TRANSPORT_META[next.transport], locale));
+  const transport = TRANSPORT_META[current.transport];
+  const flight = current.flightMeta && formatFlight(current.flightMeta);
+  const details = flight || (current.hotelMeta && formatHotel(current.hotelMeta, t));
+  const transitStatus = t(`tour.status.${current.transport}`, { place: current.locationName });
+  const transitRoute =
+    origin &&
+    [
+      t('tour.fromOrigin', { place: origin.locationName }),
+      flight || current.routeSummary || localizedLabel(transport, locale),
+    ].join(' · ');
 
   return (
     <section
@@ -122,7 +124,7 @@ export function TourControls({
             {t('day.short', { day: current.day })}
           </span>
           <span className="text-xs font-semibold text-slate-600 tabular-nums">
-            {index + 1} / {items.length}
+            {activeIndex + 1} / {items.length}
           </span>
         </div>
         <div className="min-w-0 flex-1">
@@ -142,23 +144,24 @@ export function TourControls({
             <p
               title={details}
               className={`truncate text-xs font-semibold tabular-nums ${
-                current.flightMeta ? 'text-sky-800' : 'text-indigo-800'
+                flight ? 'text-sky-800' : 'text-indigo-800'
               }`}
             >
-              <span aria-hidden>{current.flightMeta ? '✈️' : '🏨'}</span> {details}
+              <span aria-hidden>{flight ? '✈️' : '🏨'}</span> {details}
             </p>
           )}
         </div>
-        {next && nextRoute && (
+        {transitRoute && (
           <p
-            title={t('tour.nextStop', { route: nextRoute, place: next.locationName })}
+            title={`${transitStatus}\n${transitRoute}`}
             className="max-w-[45%] shrink-0 rounded-2xl bg-slate-200/70 px-3 py-1.5 text-xs font-semibold text-slate-700"
           >
             <span className="line-clamp-1 break-keep">
-              <span aria-hidden>{TRANSPORT_META[next.transport].emoji}</span>{' '}
-              {t(`tour.status.${next.transport}`, { place: next.locationName })}
+              <span aria-hidden>{transport.emoji}</span> {transitStatus}
             </span>
-            <span className="line-clamp-1 font-medium text-slate-600">{nextRoute}</span>
+            <span className="line-clamp-2 font-medium break-keep text-slate-600">
+              {transitRoute}
+            </span>
           </p>
         )}
       </div>
@@ -187,7 +190,7 @@ export function TourControls({
           aria-label={t('tour.position')}
           aria-valuetext={t('tour.positionValue', {
             day: current.day,
-            index: index + 1,
+            index: activeIndex + 1,
             title: current.title,
           })}
           style={{ '--day-color': dayColor } as CSSProperties}

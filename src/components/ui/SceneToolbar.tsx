@@ -16,6 +16,8 @@ export interface SceneToolbarProps {
   isPanelOpen: boolean;
   /** Leaves only the controls that change the view while a spot is being picked. */
   isPicking: boolean;
+  /** Number of trips in the library. */
+  tripCount: number;
   onChangeMapMode: (mode: '3d' | 'detail') => void;
   onFocusPreset: (preset: CameraFocusPreset) => void;
   onChangeTimeOfDay: (timeOfDay: TimeOfDay) => void;
@@ -23,6 +25,7 @@ export interface SceneToolbarProps {
   onToggleTour: () => void;
   onOpenPanel: () => void;
   onOpenTemplates: () => void;
+  onOpenLibrary: () => void;
   onOpenShare: () => void;
 }
 
@@ -81,6 +84,7 @@ export function SceneToolbar({
   isTourPlaying,
   isPanelOpen,
   isPicking,
+  tripCount,
   onChangeMapMode,
   onFocusPreset,
   onChangeTimeOfDay,
@@ -88,6 +92,7 @@ export function SceneToolbar({
   onToggleTour,
   onOpenPanel,
   onOpenTemplates,
+  onOpenLibrary,
   onOpenShare,
 }: SceneToolbarProps) {
   const { locale, setLocale, t } = useLocale();
@@ -199,6 +204,19 @@ export function SceneToolbar({
 
       {!isPicking && (
         <>
+          <button
+            type="button"
+            onClick={onOpenLibrary}
+            aria-label={`${t('library.button')} (${tripCount})`}
+            title={t('library.title')}
+            aria-haspopup="dialog"
+            className={GLASS_BUTTON}
+          >
+            <span aria-hidden>📚</span>
+            <span className="tabular-nums">
+              <span className={actionLabel}>{t('library.button')} </span>({tripCount})
+            </span>
+          </button>
           <button
             type="button"
             onClick={onOpenTemplates}

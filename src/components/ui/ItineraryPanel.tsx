@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
+import type { DragEvent, FormEvent, ReactNode } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   CalendarDays,
   Check,
+  GripVertical,
   Link2,
   MapPin,
   PanelLeftClose,
   Pencil,
   Plus,
+  Printer,
   Trash2,
   X,
 } from 'lucide-react';
@@ -30,7 +32,11 @@ import type {
   TripData,
   TripTemplateId,
 } from '../../types/trip';
-import { buildGoogleMapsDirectionsUrl, buildGoogleMapsPlaceUrl } from '../../utils/geo';
+import {
+  buildGoogleMapsDayUrl,
+  buildGoogleMapsDirectionsUrl,
+  buildGoogleMapsPlaceUrl,
+} from '../../utils/geo';
 import {
   formatJPY,
   formatKRW,
@@ -61,6 +67,8 @@ export interface ItineraryPanelProps
     | 'onOpenShare'
   > {
   trip: TripData;
+  /** Number of trips in the library. */
+  tripCount: number;
   selectedDay: DayNumber | 'all';
   selectedItemId: string | null;
   mapMode: '3d' | 'detail';
@@ -77,8 +85,14 @@ export interface ItineraryPanelProps
   onDeleteItem: (id: string) => void;
   onMoveItem: (id: string, direction: 'up' | 'down') => void;
   onMoveItemToDay: (id: string, day: DayNumber) => void;
+  /** `targetIndexInDay` is the position among the other stops of the target day. */
+  onReorderItem: (draggedId: string, targetDay: DayNumber, targetIndexInDay: number) => void;
   onToggleComplete: (id: string) => void;
   onUpdateTripMeta: (patch: Partial<TripMeta>) => void;
+  onUpdateTravelers: (travelers: number) => void;
+  onOpenLibrary: () => void;
+  onOpenPrint: () => void;
+  onNotify?: (message: string, tone?: 'info' | 'success' | 'error') => void;
   /** Replaces the trip with a template. */
   onSelectTemplate: (templateId: TripTemplateId) => void;
   onClosePanel?: () => void;
@@ -108,6 +122,19 @@ const MAP_LINK = `shrink-0 rounded-md px-1.5 py-1 text-xs font-semibold whitespa
 
 const DETAIL_BUTTON = `flex h-8 shrink-0 items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 text-xs font-bold whitespace-nowrap text-sky-800 transition-colors hover:border-sky-400 hover:bg-sky-100 ${FOCUS_RING}`;
 
+const DROP_ZONE = 'bg-sky-100 ring-2 ring-sky-500';
+
+/** Where a dragged card would land. */
+interface DropTarget {
+  day: DayNumber;
+  /** Position among the other stops of that day. */
+  index: number;
+  /** The element that shows the target. */
+  marker: string;
+}
+
+const ROUTE_LINK = `flex h-8 shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-bold whitespace-nowrap text-emerald-900 transition-colors hover:border-emerald-400 hover:bg-emerald-100 ${FOCUS_RING}`;
+
 /** e.g. "KE787 · ICN → NRT · T2", or an empty string without any details. */
 export function formatFlight(meta: FlightMeta): string {
   const { airline, flightNumber, departureCode, arrivalCode, terminal } = meta;
@@ -130,19 +157,14 @@ export function formatHotel(meta: HotelMeta, t: TranslateFn): string {
 
 export function ItineraryPanel(props: ItineraryPanelProps) {
   const { t } = useLocale();
-  const { trip, activeTab, onTabChange, onUpdateTripMeta, onOpenShare, onClosePanel } = props;
+  const { trip, activeTab, onTabChange, onUpdateTripMeta, onOpenShare } = props;
 
   return (
     <aside
       aria-label={t('panel.label')}
       className="flex h-full w-full flex-col overflow-hidden rounded-3xl border border-white/70 bg-white/88 text-slate-700 shadow-2xl backdrop-blur-xl"
     >
-      <PanelHeader
-        trip={trip}
-        onUpdateTripMeta={onUpdateTripMeta}
-        onOpenShare={onOpenShare}
-        onClosePanel={onClosePanel}
-      />
+      <PanelHeader {...props} />
 
       <div
         role="group"
@@ -175,6 +197,9 @@ export function ItineraryPanel(props: ItineraryPanelProps) {
             mode={activeTab}
             trip={trip}
             onUpdateExchangeRate={(exchangeRate) => onUpdateTripMeta({ exchangeRate })}
+            onUpdateTravelers={props.onUpdateTravelers}
+            onNotify={props.onNotify}
+            onOpenPrint={props.onOpenPrint}
             onToggleChecklist={props.onToggleChecklist}
             onAddChecklist={props.onAddChecklist}
             onDeleteChecklist={props.onDeleteChecklist}
@@ -195,10 +220,22 @@ export function ItineraryPanel(props: ItineraryPanelProps) {
 
 function PanelHeader({
   trip,
+  tripCount,
   onUpdateTripMeta,
+  onOpenLibrary,
+  onOpenPrint,
   onOpenShare,
   onClosePanel,
-}: Pick<ItineraryPanelProps, 'trip' | 'onUpdateTripMeta' | 'onOpenShare' | 'onClosePanel'>) {
+}: Pick<
+  ItineraryPanelProps,
+  | 'trip'
+  | 'tripCount'
+  | 'onUpdateTripMeta'
+  | 'onOpenLibrary'
+  | 'onOpenPrint'
+  | 'onOpenShare'
+  | 'onClosePanel'
+>) {
   const { t } = useLocale();
   const [editing, setEditing] = useState(false);
   const { dayCount } = trip;
@@ -219,54 +256,77 @@ function PanelHeader({
   }
 
   return (
-    <header className="flex items-start gap-1 px-4 pt-4 pb-3">
-      <div className="min-w-0 flex-1">
-        <h1 className="text-lg leading-snug font-extrabold tracking-tight break-keep text-slate-900">
-          {trip.title}
-        </h1>
-        {trip.subtitle && (
-          <p className="mt-0.5 text-sm break-keep text-slate-600">{trip.subtitle}</p>
-        )}
-        <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-700 tabular-nums">
-          <CalendarDays className="size-4 shrink-0 text-rose-600" aria-hidden />
-          {formatDate(trip.startDate)} ~ {formatDate(trip.endDate)}
-          <span className="rounded-md bg-rose-50 px-1.5 py-0.5 text-xs font-bold text-rose-700">
-            {dayCount === 1
-              ? t('trip.dayTrip')
-              : t('trip.duration', { nights: dayCount - 1, days: dayCount })}
-          </span>
-        </p>
-      </div>
-      <button
-        type="button"
-        onClick={() => setEditing(true)}
-        aria-label={t('trip.edit')}
-        title={t('trip.edit')}
-        className={ICON_BUTTON}
-      >
-        <Pencil className="size-4" aria-hidden />
-      </button>
-      <button
-        type="button"
-        onClick={onOpenShare}
-        aria-label={t('share.title')}
-        title={t('toolbar.share')}
-        aria-haspopup="dialog"
-        className={ICON_BUTTON}
-      >
-        <Link2 className="size-4" aria-hidden />
-      </button>
-      {onClosePanel && (
+    <header className="px-4 pt-3 pb-3">
+      <div className="-mr-1.5 mb-1.5 flex items-center gap-0.5">
         <button
           type="button"
-          onClick={onClosePanel}
-          aria-label={t('toolbar.closePanel')}
-          title={t('panel.collapse')}
+          onClick={onOpenLibrary}
+          title={t('library.title')}
+          aria-haspopup="dialog"
+          className={`mr-auto flex h-9 min-w-0 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 text-sm font-bold whitespace-nowrap text-emerald-900 tabular-nums transition-colors hover:border-emerald-400 hover:bg-emerald-100 ${FOCUS_RING}`}
+        >
+          <span aria-hidden>📚</span> {t('library.button')} ({tripCount})
+        </button>
+        <button
+          type="button"
+          onClick={onOpenPrint}
+          aria-label={t('print.button')}
+          title={t('print.button')}
+          aria-haspopup="dialog"
           className={ICON_BUTTON}
         >
-          <PanelLeftClose className="size-5" aria-hidden />
+          <Printer className="size-4" aria-hidden />
         </button>
-      )}
+        <button
+          type="button"
+          onClick={onOpenShare}
+          aria-label={t('share.title')}
+          title={t('toolbar.share')}
+          aria-haspopup="dialog"
+          className={ICON_BUTTON}
+        >
+          <Link2 className="size-4" aria-hidden />
+        </button>
+        {onClosePanel && (
+          <button
+            type="button"
+            onClick={onClosePanel}
+            aria-label={t('toolbar.closePanel')}
+            title={t('panel.collapse')}
+            className={ICON_BUTTON}
+          >
+            <PanelLeftClose className="size-5" aria-hidden />
+          </button>
+        )}
+      </div>
+      <div className="flex items-start gap-1">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-lg leading-snug font-extrabold tracking-tight break-keep text-slate-900">
+            {trip.title}
+          </h1>
+          {trip.subtitle && (
+            <p className="mt-0.5 text-sm break-keep text-slate-600">{trip.subtitle}</p>
+          )}
+          <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-700 tabular-nums">
+            <CalendarDays className="size-4 shrink-0 text-rose-600" aria-hidden />
+            {formatDate(trip.startDate)} ~ {formatDate(trip.endDate)}
+            <span className="rounded-md bg-rose-50 px-1.5 py-0.5 text-xs font-bold text-rose-700">
+              {dayCount === 1
+                ? t('trip.dayTrip')
+                : t('trip.duration', { nights: dayCount - 1, days: dayCount })}
+            </span>
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          aria-label={t('trip.edit')}
+          title={t('trip.edit')}
+          className={`-mr-1.5 ${ICON_BUTTON}`}
+        >
+          <Pencil className="size-4" aria-hidden />
+        </button>
+      </div>
     </header>
   );
 }
@@ -378,6 +438,7 @@ function Timeline(props: ItineraryPanelProps) {
     onInspectInDetailMap,
     onAddDay,
     onAddItem,
+    onReorderItem,
     onSelectTemplate,
   } = props;
   const { locale, t } = useLocale();
@@ -394,6 +455,64 @@ function Timeline(props: ItineraryPanelProps) {
     0,
   );
   const atDayLimit = trip.dayCount >= MAX_TRIP_DAYS;
+
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const dragged = allItems.find(({ id }) => id === draggedId);
+
+  /** The stops a dragged card can be placed between. */
+  const getOtherStops = (day: DayNumber) =>
+    allItems.filter((item) => item.day === day && item.id !== draggedId);
+
+  const endDrag = () => {
+    setDraggedId(null);
+    setDropTarget(null);
+  };
+
+  /** Lets an element take cards. Files, links and spots where nothing would change are ignored. */
+  const getDropProps = (getTarget: (event: DragEvent) => DropTarget) => {
+    const readTarget = (event: DragEvent): DropTarget | null => {
+      if (!dragged) return null;
+      const target = getTarget(event);
+      const isSameSpot =
+        target.day === dragged.day &&
+        target.index === allItems.filter(({ day }) => day === dragged.day).indexOf(dragged);
+      return isSameSpot ? null : target;
+    };
+    return {
+      onDragOver: (event: DragEvent) => {
+        const target = readTarget(event);
+        // Fires all the time, so the list only renders again when the target changes.
+        if (target?.marker !== dropTarget?.marker) setDropTarget(target);
+        if (!target) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+      },
+      onDragLeave: (event: DragEvent) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget(null);
+      },
+      onDrop: (event: DragEvent) => {
+        const target = readTarget(event);
+        // The moved card may be mounted anew, and then its own end event never arrives.
+        endDrag();
+        if (!target || !dragged) return;
+        event.preventDefault();
+        onReorderItem(dragged.id, target.day, target.index);
+      },
+    };
+  };
+
+  /** Drops onto a card land before or after it, depending on the half that is pointed at. */
+  const getCardTarget = (event: DragEvent, item: ItineraryItem): DropTarget => {
+    const card = event.currentTarget.querySelector('[data-item-id]') ?? event.currentTarget;
+    const { top, height } = card.getBoundingClientRect();
+    const isAfter = event.clientY > top + height / 2;
+    const others = getOtherStops(item.day);
+    // Over its own card, the dragged stop stays where it is.
+    const ownIndex = allItems.filter(({ day }) => day === item.day).indexOf(item);
+    const index = item.id === draggedId ? ownIndex : others.indexOf(item) + (isAfter ? 1 : 0);
+    return { day: item.day, index, marker: `${isAfter ? 'after' : 'before'}-${item.id}` };
+  };
 
   // Keeps the selected tab in view on long trips.
   useEffect(() => {
@@ -434,10 +553,15 @@ function Timeline(props: ItineraryPanelProps) {
             {(['all', ...days] as const).map((day) => {
               const active = selectedDay === day;
               const color = day === 'all' ? '#475569' : getDayColor(day);
+              const marker = `tab-${day}`;
               return (
                 <button
                   key={day}
                   type="button"
+                  {...(day !== 'all' &&
+                    // Its own day is no target. Other days take the stop at the end.
+                    day !== dragged?.day &&
+                    getDropProps(() => ({ day, index: getOtherStops(day).length, marker })))}
                   aria-pressed={active}
                   aria-label={day === 'all' ? t('day.allLabel') : getDayName(day, trip, t)}
                   title={day === 'all' ? t('day.allLabel') : getDayName(day, trip, t)}
@@ -446,7 +570,7 @@ function Timeline(props: ItineraryPanelProps) {
                     active
                       ? 'text-slate-900 shadow-sm'
                       : 'border-transparent text-slate-600 hover:bg-white hover:text-slate-900'
-                  }`}
+                  } ${dropTarget?.marker === marker ? DROP_ZONE : ''}`}
                   style={active ? { borderColor: color, backgroundColor: `${color}26` } : undefined}
                 >
                   <span className="size-2.5 rounded-full" style={{ backgroundColor: color }} />
@@ -520,10 +644,17 @@ function Timeline(props: ItineraryPanelProps) {
         {(isTripEmpty ? [] : showAll ? days : [selectedDay]).map((day) => {
           const dayItems = visibleItems.filter((item) => item.day === day);
           const theme = trip.dayThemes?.[day];
+          const marker = `day-${day}`;
+          const startOfDay = getDropProps(() => ({ day, index: 0, marker }));
           return (
             <section key={day} aria-label={t('day.section', { day })}>
               {showAll && (
-                <div className="sticky top-0 z-10 -mx-1 flex items-center gap-2 rounded-xl bg-white px-1 py-1">
+                <div
+                  {...startOfDay}
+                  className={`sticky top-0 z-10 -mx-1 flex flex-wrap items-center gap-x-2 rounded-xl px-1 py-1 ${
+                    dropTarget?.marker === marker ? DROP_ZONE : 'bg-white'
+                  }`}
+                >
                   <span
                     className="size-2.5 shrink-0 rounded-full"
                     style={{ backgroundColor: getDayColor(day) }}
@@ -532,12 +663,6 @@ function Timeline(props: ItineraryPanelProps) {
                     {t('day.short', { day })}
                     {theme && <span className="font-medium text-slate-600"> · {theme}</span>}
                   </h2>
-                  {dayItems.length > 0 && (
-                    <DetailMapButton
-                      name={t('day.short', { day })}
-                      onClick={() => onInspectInDetailMap(day)}
-                    />
-                  )}
                   <button
                     type="button"
                     onClick={() => onAddItem(day)}
@@ -547,11 +672,21 @@ function Timeline(props: ItineraryPanelProps) {
                   >
                     <Plus className="size-4" aria-hidden />
                   </button>
+                  <DayMapLinks
+                    day={day}
+                    dayItems={dayItems}
+                    onInspect={() => onInspectInDetailMap(day)}
+                  />
                 </div>
               )}
 
               {showAll && dayItems.length === 0 && (
-                <p className="mt-1 mb-3 rounded-2xl border border-dashed border-slate-300 px-4 py-3 text-center text-sm text-slate-500">
+                <p
+                  {...startOfDay}
+                  className={`mt-1 mb-3 rounded-2xl border border-dashed border-slate-300 px-4 py-3 text-center text-sm text-slate-500 ${
+                    dropTarget?.marker === marker ? DROP_ZONE : ''
+                  }`}
+                >
                   {t('day.empty')}
                 </p>
               )}
@@ -560,11 +695,21 @@ function Timeline(props: ItineraryPanelProps) {
                 {dayItems.map((item, dayIndex) => {
                   const index = visibleItems.indexOf(item);
                   return (
-                    <li key={item.id}>
+                    <li key={item.id} {...getDropProps((event) => getCardTarget(event, item))}>
                       {index > 0 && <RouteConnector from={visibleItems[index - 1]} to={item} />}
                       <StopCard
                         {...props}
                         item={item}
+                        isDragged={item.id === draggedId}
+                        dropEdge={
+                          dropTarget?.marker === `before-${item.id}`
+                            ? 'before'
+                            : dropTarget?.marker === `after-${item.id}`
+                              ? 'after'
+                              : null
+                        }
+                        onDragStart={() => setDraggedId(item.id)}
+                        onDragEnd={endDrag}
                         // Counts through the whole trip, like the pins on both maps.
                         sequence={allItems.indexOf(item) + 1}
                         isSelected={item.id === selectedItemId}
@@ -602,6 +747,39 @@ function DetailMapButton({ name, onClick }: { name: string; onClick: () => void 
   );
 }
 
+/** Both maps of a day, on a row of their own so that they leave the day's theme readable. */
+function DayMapLinks({
+  day,
+  dayItems,
+  onInspect,
+}: {
+  day: DayNumber;
+  dayItems: ItineraryItem[];
+  onInspect: () => void;
+}) {
+  const { locale, t } = useLocale();
+  if (dayItems.length === 0) return null;
+  const name = t('day.short', { day });
+  const routeUrl = dayItems.length >= 2 ? buildGoogleMapsDayUrl(dayItems, locale) : null;
+  return (
+    <div className="flex w-full gap-1.5 pb-1">
+      <DetailMapButton name={name} onClick={onInspect} />
+      {routeUrl && (
+        <a
+          href={routeUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`${name} · ${t('panel.dayGoogleMaps')} (Google Maps)`}
+          title="Google Maps"
+          className={ROUTE_LINK}
+        >
+          <span aria-hidden>🗺️</span> {t('panel.dayGoogleMaps')} <span aria-hidden>↗</span>
+        </a>
+      )}
+    </div>
+  );
+}
+
 /** Name of the selected day, with its theme editor and the two-press delete button. */
 function DayCaption({
   day,
@@ -617,7 +795,8 @@ function DayCaption({
   const [draft, setDraft] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
 
-  const dayItemCount = trip.items.filter((item) => item.day === day).length;
+  const dayItems = sortItemsByDayAndOrder(trip.items).filter((item) => item.day === day);
+  const dayItemCount = dayItems.length;
 
   if (draft !== null) {
     return (
@@ -675,12 +854,6 @@ function DayCaption({
           <Pencil className="size-3.5" aria-hidden />
         </button>
         <span className="flex-1" />
-        {dayItemCount > 0 && (
-          <DetailMapButton
-            name={t('day.short', { day })}
-            onClick={() => onInspectInDetailMap(day)}
-          />
-        )}
         {trip.dayCount > 1 && (
           // One element for both states, so focus survives the first press and blur cancels.
           <button
@@ -705,6 +878,7 @@ function DayCaption({
           </button>
         )}
       </div>
+      <DayMapLinks day={day} dayItems={dayItems} onInspect={() => onInspectInDetailMap(day)} />
       {confirming && (
         // Floats, so that the buttons below do not jump when it comes and goes.
         <p
@@ -833,6 +1007,11 @@ interface StopCardProps
   isSelected: boolean;
   isFirst: boolean;
   isLast: boolean;
+  isDragged: boolean;
+  /** The side on which a dragged card would be placed. */
+  dropEdge: 'before' | 'after' | null;
+  onDragStart: () => void;
+  onDragEnd: () => void;
 }
 
 function StopCard({
@@ -843,6 +1022,10 @@ function StopCard({
   isSelected,
   isFirst,
   isLast,
+  isDragged,
+  dropEdge,
+  onDragStart,
+  onDragEnd,
   onSelectItem,
   onInspectInDetailMap,
   onEditItem,
@@ -864,15 +1047,44 @@ function StopCard({
   return (
     <article
       data-item-id={item.id}
+      draggable
+      onMouseDown={(event) => {
+        // Text inside a draggable element cannot be selected, but addresses are meant to be copied.
+        event.currentTarget.draggable = !(event.target as Element).closest('.select-text');
+      }}
+      onDragStart={(event) => {
+        // Links can be dragged as well, for example to the tab bar.
+        if (event.target !== event.currentTarget) return;
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', item.title);
+        onDragStart();
+      }}
+      onDragEnd={onDragEnd}
       onClick={() => onSelectItem(item)}
-      className={`group cursor-pointer rounded-2xl border p-3 transition-[background-color,border-color,box-shadow] ${
+      className={`group relative cursor-pointer rounded-2xl border p-3 transition-[background-color,border-color,box-shadow,opacity] ${
+        isDragged ? 'opacity-50' : ''
+      } ${
         isSelected
           ? 'bg-white shadow-lg'
           : 'border-slate-200/80 bg-white/70 hover:border-slate-300 hover:bg-white hover:shadow-md'
       }`}
       style={isSelected ? { borderColor: color, boxShadow: `0 0 0 2px ${color}55` } : undefined}
     >
+      {dropEdge && (
+        <span
+          aria-hidden
+          className={`pointer-events-none absolute inset-x-0 z-10 h-1 rounded-full bg-sky-500 ring-2 ring-sky-200 ${
+            dropEdge === 'before' ? '-top-1' : '-bottom-1'
+          }`}
+        />
+      )}
       <div className="flex items-center gap-2">
+        <span
+          title={t('panel.dragHint')}
+          className="-my-1 -mr-1.5 -ml-2 shrink-0 cursor-grab py-1 text-slate-400 transition-colors group-hover:text-slate-600 active:cursor-grabbing [@media(hover:none)]:hidden"
+        >
+          <GripVertical className="size-4" aria-hidden />
+        </span>
         <span
           className="rounded-lg px-1.5 py-0.5 text-xs font-extrabold text-slate-950 tabular-nums"
           style={{ backgroundColor: color }}

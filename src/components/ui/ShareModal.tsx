@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { CalendarDays, Copy, Download, Eye, Info, MapPin, X } from 'lucide-react';
+import QRCode from 'qrcode';
 import { useLatestCallback } from '../../hooks/useLatestCallback';
 import { useLocale } from '../../i18n/LocaleContext';
 import type { Locale, TripData } from '../../types/trip';
@@ -23,6 +24,26 @@ export interface IncomingShareModalProps {
   onKeepMine: () => void;
 }
 
+/** Trips whose full link is longer than this open with the short link, so that a QR code fits. */
+const AUTO_COMPACT_LENGTH = 2400;
+/** A QR code holds 2,953 bytes at most. */
+const MAX_QR_LENGTH = 2800;
+const QR_MARGIN = 1;
+/** Smallest size of the QR code on screen, in CSS pixels. */
+const QR_MIN_SIZE = 184;
+
+const COMPACT_DESC: Record<Locale, string> = {
+  ko: '일정과 이동 경로를 담은 짧은 링크예요. 메모, 숙소 주소, 예약번호와 아직 체크하지 않은 기본 준비물은 빠져요.',
+  ja: '予定と移動ルートを入れた短縮リンクです。メモ、宿の住所、予約番号、まだチェックしていない標準の持ち物は含まれません。',
+};
+const COMPACT_PRIVACY_NOTE: Record<Locale, string> = {
+  ko: '로그인도 서버 저장도 없어요. 메모, 숙소 주소, 예약번호는 빠지지만, 링크를 가진 사람은 날짜, 장소, 비용을 볼 수 있어요.',
+  ja: 'ログインもサーバー保存も不要です。メモ、宿の住所、予約番号は含まれませんが、リンクを持つ人は日付、場所、費用を見られます。',
+};
+const QR_TOO_MANY_STOPS: Record<Locale, string> = {
+  ko: '일정이 많아 짧은 링크로도 QR 코드에 다 담을 수 없어요. 위의 "링크 복사"로 공유해 주세요.',
+  ja: '予定が多く、短縮リンクでもQRコードに収まりません。上の「リンクをコピー」で共有してください。',
+};
 const COPIED: Record<Locale, string> = { ko: '복사 완료! ✓', ja: 'コピー完了 ✓' };
 const EMPTY_NOTE: Record<Locale, string> = {
   ko: '아직 비어 있는 여행이에요. 지금 공유해도 되지만, 일정이나 지역 템플릿을 먼저 추가하는 걸 추천해요.',
@@ -55,7 +76,10 @@ export function ShareModal({ isOpen, ...props }: ShareModalProps) {
 
 function ShareDialog({ trip, onClose, onCopied }: Omit<ShareModalProps, 'isOpen'>) {
   const { locale, t } = useLocale();
-  const url = useMemo(() => buildShareUrl(trip), [trip]);
+  const [omitMemos, setOmitMemos] = useState(
+    () => buildShareUrl(trip).length > AUTO_COMPACT_LENGTH,
+  );
+  const url = useMemo(() => buildShareUrl(trip, { omitMemos }), [trip, omitMemos]);
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const urlRef = useRef<HTMLInputElement>(null);
   const copied = copyState === 'copied';
@@ -72,7 +96,9 @@ function ShareDialog({ trip, onClose, onCopied }: Omit<ShareModalProps, 'isOpen'
 
   return (
     <ModalShell title={t('share.title')} closeOnBackdrop onDismiss={onClose}>
-      <p className="text-sm leading-relaxed break-keep text-slate-600">{t('share.desc')}</p>
+      <p className="text-sm leading-relaxed break-keep text-slate-600">
+        {omitMemos ? COMPACT_DESC[locale] : t('share.desc')}
+      </p>
 
       <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
         <p className="font-bold break-keep text-slate-900">{trip.title}</p>
@@ -90,6 +116,22 @@ function ShareDialog({ trip, onClose, onCopied }: Omit<ShareModalProps, 'isOpen'
           {EMPTY_NOTE[locale]}
         </p>
       )}
+
+      <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold break-keep text-slate-800 transition-colors hover:border-slate-300 hover:bg-slate-50">
+        <input
+          type="checkbox"
+          checked={omitMemos}
+          onChange={(event) => {
+            setOmitMemos(event.target.checked);
+            // Whatever was copied before is not the link shown now.
+            setCopyState('idle');
+          }}
+          className={`size-5 shrink-0 cursor-pointer accent-rose-600 ${FOCUS_RING}`}
+        />
+        <span>
+          <span aria-hidden>⚡</span> {t('share.compactToggle')}
+        </span>
+      </label>
 
       <div className="space-y-2">
         <input
@@ -116,11 +158,61 @@ function ShareDialog({ trip, onClose, onCopied }: Omit<ShareModalProps, 'isOpen'
         )}
       </div>
 
+      {url.length <= MAX_QR_LENGTH ? (
+        <ShareQrCode url={url} />
+      ) : (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed font-medium break-keep text-amber-900">
+          {omitMemos ? QR_TOO_MANY_STOPS[locale] : t('share.qrTooLong')}
+        </p>
+      )}
+
       <p className="flex gap-2 text-xs leading-relaxed break-keep text-slate-600">
         <Info className="mt-0.5 size-4 shrink-0 text-sky-600" aria-hidden />
-        {t('share.noLoginNote')}
+        {omitMemos ? COMPACT_PRIVACY_NOTE[locale] : t('share.noLoginNote')}
       </p>
     </ModalShell>
+  );
+}
+
+/**
+ * Long links make dense codes, so every module gets the same whole number of pixels, and at least
+ * two. Squeezed into a fixed size, phones could not read them.
+ */
+function ShareQrCode({ url }: { url: string }) {
+  const { t } = useLocale();
+  const [image, setImage] = useState<{ url: string; src: string } | null>(null);
+  const size = useMemo(() => {
+    const { modules } = QRCode.create(url, { errorCorrectionLevel: 'L' });
+    const side = modules.size + 2 * QR_MARGIN;
+    return side * Math.max(2, Math.ceil(QR_MIN_SIZE / side));
+  }, [url]);
+
+  useEffect(() => {
+    let cancelled = false;
+    // Twice the size on screen keeps it sharp on high-density displays.
+    QRCode.toDataURL(url, { width: size * 2, margin: QR_MARGIN, errorCorrectionLevel: 'L' }).then(
+      (src) => {
+        if (!cancelled) setImage({ url, src });
+      },
+      (error: unknown) => console.warn('Could not draw the QR code.', error),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [url, size]);
+
+  return (
+    <figure className="flex flex-col items-center gap-2 rounded-2xl border border-slate-200 bg-white p-4">
+      <div className="aspect-square max-w-full" style={{ width: size }}>
+        {/* Until the new code is drawn, the old one would open the wrong link. */}
+        {image?.url === url && (
+          <img src={image.src} alt={t('share.qrTitle')} className="size-full" />
+        )}
+      </div>
+      <figcaption className="text-xs font-bold text-slate-700">
+        <span aria-hidden>📱</span> {t('share.qrTitle')}
+      </figcaption>
+    </figure>
   );
 }
 

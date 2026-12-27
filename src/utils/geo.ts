@@ -1,5 +1,5 @@
 import { translate } from '../i18n/translations';
-import type { Locale, RegionId, TransportType } from '../types/trip';
+import type { ItineraryItem, Locale, RegionId, TransportType } from '../types/trip';
 
 /*
  * Google Maps projection (Web Mercator, EPSG:3857) scaled down to scene units.
@@ -225,6 +225,65 @@ export function buildGoogleMapsDirectionsUrl(
     travelmode: GOOGLE_TRAVEL_MODES[transport],
     hl: locale,
   });
+  return `https://www.google.com/maps/dir/?${params}`;
+}
+
+/** Google Maps takes nine waypoints at most, and only three in mobile browsers. */
+const MAX_WAYPOINTS = 8;
+
+function isSamePlace(a: DirectionsStop, b: DirectionsStop): boolean {
+  if (toDirectionsQuery(a) === toDirectionsQuery(b)) return true;
+  return a.lat !== undefined && a.lng !== undefined && a.lat === b.lat && a.lng === b.lng;
+}
+
+/** Up to `count` entries spread evenly over the list, in their original order. */
+function pickEvenly<T>(entries: T[], count: number): T[] {
+  if (entries.length <= count) return entries;
+  return Array.from(
+    { length: count },
+    (_, index) => entries[Math.round((index * (entries.length - 1)) / (count - 1))],
+  );
+}
+
+/** The mode most legs use. Each stop's transport is the one used to arrive there. */
+function pickTravelMode(arrivals: ItineraryItem[]): 'walking' | 'driving' | 'transit' {
+  const isMajority = (transport: TransportType) =>
+    arrivals.filter((item) => item.transport === transport).length > arrivals.length / 2;
+  if (isMajority('walk')) return 'walking';
+  return isMajority('car') ? 'driving' : 'transit';
+}
+
+/**
+ * Directions through all stops of a day, or a link to the place when there is only one. Null when
+ * there is nothing to show. Days with too many stops keep an even selection of them.
+ */
+export function buildGoogleMapsDayUrl(
+  dayItems: ItineraryItem[],
+  locale: Locale = 'ko',
+): string | null {
+  const stops = dayItems
+    .filter((item) => toDirectionsQuery(item) !== '')
+    .filter((item, index, items) => index === 0 || !isSamePlace(items[index - 1], item));
+  if (stops.length === 0) return null;
+
+  const origin = stops[0];
+  if (stops.length === 1) {
+    return buildGoogleMapsPlaceUrl(toDirectionsQuery(origin), origin.lat, origin.lng, locale);
+  }
+
+  const params = new URLSearchParams({
+    api: '1',
+    origin: toDirectionsQuery(origin),
+    destination: toDirectionsQuery(stops[stops.length - 1]),
+  });
+  const waypoints = pickEvenly(stops.slice(1, -1), MAX_WAYPOINTS);
+  if (waypoints.length > 0) {
+    // A pipe separates waypoints, so it must not appear inside of one.
+    const queries = waypoints.map((stop) => toDirectionsQuery(stop).replaceAll('|', ' '));
+    params.set('waypoints', queries.join('|'));
+  }
+  params.set('travelmode', pickTravelMode(stops.slice(1)));
+  params.set('hl', locale);
   return `https://www.google.com/maps/dir/?${params}`;
 }
 

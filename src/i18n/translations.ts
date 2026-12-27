@@ -160,6 +160,23 @@ const KO = {
   'trip.titleRequired': '여행 제목을 적어 주세요.',
   'trip.datesReversed': '도착일이 출발일보다 빨라요.',
 
+  // Trip library
+  'library.button': '내 여행',
+  'library.title': '내 여행 보관함',
+  'library.subtitle': '로그인 없이 브라우저에 여러 여행을 저장하고 전환할 수 있어요.',
+  'library.newBlank': '새 빈 여행',
+  'library.fromTemplate': '지역 템플릿으로 새 여행 추가',
+  'library.duplicate': '복제',
+  'library.copySuffix': '복사본',
+  'library.delete': '삭제',
+  'library.deleteConfirm': '삭제할까요?',
+  'library.activeBadge': '현재 열림',
+  'library.stopCount': '{days}일 · 일정 {items}곳',
+  'library.createdToast': '새 여행 "{title}"을(를) 만들었어요.',
+  'library.duplicatedToast': '여행을 복제했어요.',
+  'library.deletedToast': '여행을 삭제했어요.',
+  'library.switchedToast': '"{title}" 여행으로 전환했어요.',
+
   // Days
   'day.all': '전체',
   'day.allLabel': '전체 일정',
@@ -326,6 +343,8 @@ const KO = {
   'view.fitDay': '이 일차 전체 맞춤',
   'view.fitAll': '전체 동선 맞춤',
   'panel.inspectDayDetail': '상세 지도',
+  'panel.dayGoogleMaps': '하루 전체 지도',
+  'panel.dragHint': '카드를 드래그해 순서나 일차를 바꿀 수 있어요',
 
   // Detailed street map
   'detailMap.layerVoyager': '여행 지도',
@@ -373,12 +392,29 @@ const KO = {
   'budget.ratePrefix': '100엔 =',
   'budget.rateSuffix': '원',
   'budget.rateLabel': '100엔당 원화 환율',
+  'budget.travelers': '여행 인원',
+  'budget.travelerUnit': '{count}명',
+  'budget.perPerson': '1인당 예상 경비',
+  'budget.fetchLiveRate': '실시간 환율',
+  'budget.fetchingRate': '조회 중...',
+  'budget.liveRateUpdated': '실시간 환율 적용됨 (100엔 = {rate}원 · {date})',
+  'budget.liveRateFailed': '실시간 환율을 불러오지 못했어요. 직접 입력해 주세요.',
 
   // Backup
   'backup.title': '백업과 데이터',
   'backup.hint': '파일을 불러오면 지금 일정이 파일 내용으로 바뀌어요. 먼저 백업해 두세요.',
   'backup.export': 'JSON 백업 내보내기',
   'backup.import': 'JSON 불러오기',
+
+  // Printable booklet
+  'print.button': '인쇄 · PDF',
+  'print.title': '여행 일정표 요약 · PDF 출력',
+  'print.action': '인쇄 / PDF로 저장',
+  'print.reservations': '항공편 · 숙소 예약 요약',
+  'print.noReservations': '등록된 항공편이나 숙소가 없습니다.',
+  'print.timetable': '일차별 상세 일정표',
+  'print.checklist': '준비물 체크리스트',
+  'print.budgetSummary': '예산 요약',
 
   // Templates
   'template.title': '여행 템플릿',
@@ -402,7 +438,7 @@ const KO = {
   'share.noLoginNote': '로그인도 서버 저장도 없어요. 대신 링크를 가진 사람은 메모, 주소, 예약 번호까지 볼 수 있으니 믿을 수 있는 사람에게만 보내세요.',
   'share.incomingTitle': '공유받은 여행 일정이 있어요',
   'share.incomingDesc':
-    '“{title}” ({days}일 · 일정 {items}곳)을 어떻게 할까요? 이 브라우저에 저장하면 지금 내 일정이 공유받은 일정으로 바뀌어요.',
+    '“{title}” ({days}일 · 일정 {items}곳)을 어떻게 할까요? 저장하면 기존 일정을 유지한 채 내 여행 보관함에 새 여행으로 추가돼요.',
   'share.saveToBrowser': '내 브라우저에 저장',
   'share.previewOnly': '저장하지 않고 미리 보기',
   'share.keepMine': '내 일정 그대로 두기',
@@ -410,6 +446,10 @@ const KO = {
   'share.returnToMine': '내 일정으로 돌아가기',
   'share.loadedToast': '공유받은 “{title}” 일정을 불러왔습니다',
   'share.invalidLink': '공유 링크가 잘렸거나 손상되어 열 수 없어요. 링크를 다시 받아 주세요.',
+  'share.compactToggle': '짧은 링크 (메모·예약번호 제외)',
+  'share.qrTitle': '모바일 QR 코드 스캔',
+  'share.qrTooLong': '링크가 길어 QR 코드를 만들 수 없어요. 위 "짧은 링크"를 켜면 QR 코드가 생성됩니다.',
+  'share.openInNewTab': '새 탭에서 테스트',
 
   // Empty planner
   'empty.templatesTitle': '지역별 대표 여행 템플릿으로 바로 시작',
@@ -453,6 +493,8 @@ const KO = {
   'tour.followOnHint': '카메라가 이동 경로를 따라가요',
   'tour.followOffHint': '카메라를 자유롭게 움직여요',
   'tour.nextStop': '{route} · 다음: {place}',
+  'tour.fromOrigin': '출발: {place}',
+  'tour.arrived': '도착',
   'tour.status.flight': '{place}(으)로 비행 중',
   'tour.status.shinkansen': '{place}행 고속열차로 이동 중',
   'tour.status.train': '{place}행 열차로 이동 중',
@@ -685,6 +727,23 @@ const JA: Record<TranslationKey, string> = {
   'trip.titleRequired': '旅行タイトルを入力してください。',
   'trip.datesReversed': '帰着日が出発日より前になっています。',
 
+  // Trip library
+  'library.button': 'マイ旅行',
+  'library.title': 'マイ旅行ライブラリ',
+  'library.subtitle': 'ログイン不要でブラウザに複数の旅行を保存・切替できます。',
+  'library.newBlank': '新しい白紙の旅',
+  'library.fromTemplate': 'エリアテンプレートから新規作成',
+  'library.duplicate': '複製',
+  'library.copySuffix': 'コピー',
+  'library.delete': '削除',
+  'library.deleteConfirm': '削除しますか？',
+  'library.activeBadge': '表示中',
+  'library.stopCount': '{days}日間・予定{items}件',
+  'library.createdToast': '新しい旅行「{title}」を作成しました。',
+  'library.duplicatedToast': '旅行を複製しました。',
+  'library.deletedToast': '旅行を削除しました。',
+  'library.switchedToast': '「{title}」に切り替えました。',
+
   // Days
   'day.all': 'すべて',
   'day.allLabel': 'すべての予定',
@@ -852,6 +911,8 @@ const JA: Record<TranslationKey, string> = {
   'view.fitDay': 'この日を全体表示',
   'view.fitAll': '全ルートを表示',
   'panel.inspectDayDetail': '詳細地図',
+  'panel.dayGoogleMaps': '1日ルート',
+  'panel.dragHint': 'カードをドラッグして順番や日程を変更できます',
 
   // Detailed street map
   'detailMap.layerVoyager': '旅行マップ',
@@ -900,6 +961,13 @@ const JA: Record<TranslationKey, string> = {
   'budget.ratePrefix': '100円 =',
   'budget.rateSuffix': 'ウォン',
   'budget.rateLabel': '100円あたりのウォン為替レート',
+  'budget.travelers': '旅行人数',
+  'budget.travelerUnit': '{count}名',
+  'budget.perPerson': '1人あたりの目安',
+  'budget.fetchLiveRate': '最新レート',
+  'budget.fetchingRate': '取得中...',
+  'budget.liveRateUpdated': '最新レートを反映しました（100円 = {rate}ウォン・{date}）',
+  'budget.liveRateFailed': '最新レートの取得に失敗しました。手入力してください。',
 
   // Backup
   'backup.title': 'バックアップとデータ',
@@ -907,6 +975,16 @@ const JA: Record<TranslationKey, string> = {
     'ファイルを読み込むと、現在の予定がファイルの内容に置き換わります。先にバックアップしておきましょう。',
   'backup.export': 'JSONバックアップを書き出す',
   'backup.import': 'JSONを読み込む',
+
+  // Printable booklet
+  'print.button': '印刷・PDF',
+  'print.title': '旅行しおり・PDF印刷',
+  'print.action': '印刷 / PDF保存',
+  'print.reservations': 'フライト・ホテル予約まとめ',
+  'print.noReservations': '登録されたフライト・ホテルはありません。',
+  'print.timetable': '日程別タイムテーブル',
+  'print.checklist': '持ち物チェックリスト',
+  'print.budgetSummary': '予算サマリー',
 
   // Templates
   'template.title': '旅行テンプレート',
@@ -930,7 +1008,7 @@ const JA: Record<TranslationKey, string> = {
   'share.noLoginNote': 'ログインもサーバー保存も不要です。リンクを持つ人はメモ、住所、予約番号まで見られるので、信頼できる相手にだけ送りましょう。',
   'share.incomingTitle': '共有された旅行プランが届いています',
   'share.incomingDesc':
-    '「{title}」（{days}日間・予定{items}件）をどうしますか？ このブラウザに保存すると、現在の自分のプランが共有されたプランに置き換わります。',
+    '「{title}」（{days}日間・予定{items}件）をどうしますか？ 保存すると、既存のプランを残したままマイ旅行ライブラリに新しい旅行として追加されます。',
   'share.saveToBrowser': 'このブラウザに保存',
   'share.previewOnly': '保存せずにプレビュー',
   'share.keepMine': '自分のプランを残す',
@@ -938,6 +1016,10 @@ const JA: Record<TranslationKey, string> = {
   'share.returnToMine': '自分のプランに戻る',
   'share.loadedToast': '共有された「{title}」を読み込みました',
   'share.invalidLink': '共有リンクが途中で切れているか壊れているため開けません。もう一度リンクを送ってもらってください。',
+  'share.compactToggle': '短縮リンク（メモ・予約番号を除く）',
+  'share.qrTitle': 'スマホでQRコード読み取り',
+  'share.qrTooLong': 'リンクが長いためQRコードを作成できません。上の「短縮リンク」をオンにしてください。',
+  'share.openInNewTab': '新しいタブで確認',
 
   // Empty planner
   'empty.templatesTitle': 'エリア別おすすめテンプレートで始める',
@@ -981,6 +1063,8 @@ const JA: Record<TranslationKey, string> = {
   'tour.followOnHint': 'カメラが移動ルートを追いかけます',
   'tour.followOffHint': 'カメラを自由に動かせます',
   'tour.nextStop': '{route}・次：{place}',
+  'tour.fromOrigin': '出発: {place}',
+  'tour.arrived': '到着',
   'tour.status.flight': '{place}へ飛行中',
   'tour.status.shinkansen': '{place}へ高速鉄道で移動中',
   'tour.status.train': '{place}へ電車で移動中',

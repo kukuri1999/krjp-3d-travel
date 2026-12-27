@@ -1,5 +1,6 @@
 import LZString from 'lz-string';
 import { DEFAULT_EXCHANGE_RATE } from '../data/defaultTrip';
+import { PRESET_LOCATIONS } from '../data/presets';
 import { translate } from '../i18n/translations';
 import type {
   ChecklistItem,
@@ -35,6 +36,7 @@ const TRIP_KEYS = {
   endDate: 'z',
   dayCount: 'n',
   exchangeRate: 'x',
+  travelers: 'p',
 } satisfies Partial<Record<keyof TripData, string>>;
 
 const ITEM_KEYS = {
@@ -110,25 +112,75 @@ function unpack(packed: JsonObject, keys: Record<string, string>): JsonObject {
 // Encoding
 // ---------------------------------------------------------------------------
 
+export interface ShareEncodeOptions {
+  /**
+   * Makes a shorter link without memos, hotel addresses, confirmation codes and the built-in
+   * checklist entries that are not ticked off yet.
+   */
+  omitMemos?: boolean;
+}
+
+/** Checklist entries from a template are numbered. The ones people add have random ids. */
+const TEMPLATE_CHECKLIST_ID = /^check-\d+$/;
+
+const PRESET_BY_ID = new Map(PRESET_LOCATIONS.map((preset) => [preset.id, preset]));
+
+function findMatchingPreset(item: ItineraryItem) {
+  if (item.lat === undefined || item.lng === undefined) return undefined;
+  return PRESET_LOCATIONS.find(
+    (preset) =>
+      Math.abs(preset.lat - item.lat!) < 0.0005 && Math.abs(preset.lng - item.lng!) < 0.0005,
+  );
+}
+
+/** What is left of a trip in a short link. */
+function trimTrip(trip: TripData): TripData {
+  return {
+    ...trip,
+    items: trip.items.map((item) => ({
+      ...item,
+      memo: '',
+      routeSummary: undefined,
+      googleQuery: undefined,
+      hotelMeta: item.hotelMeta && {
+        ...item.hotelMeta,
+        address: undefined,
+        confirmationCode: undefined,
+      },
+    })),
+    checklist: trip.checklist.filter(
+      ({ id, checked }) => checked || !TEMPLATE_CHECKLIST_ID.test(id),
+    ),
+  };
+}
+
 /** Four decimals are about 11 m on the ground. */
 function round4(value: number): number {
   return Math.round(value * 10_000) / 10_000;
 }
 
-function packItem(item: ItineraryItem): JsonObject {
+function packItem(item: ItineraryItem, usePresetRef: boolean): JsonObject {
   const { lat, lng, coords, cost, currency, completed, flightMeta, hotelMeta } = item;
+  const preset = usePresetRef ? findMatchingPreset(item) : undefined;
+  const matchesPresetName =
+    preset !== undefined &&
+    (item.locationName === preset.name || item.locationName === preset.nameJa);
   const hasGps = lat !== undefined && lng !== undefined;
   const packed = pack(
     {
       ...item,
-      lat: hasGps ? round4(lat) : undefined,
-      lng: hasGps ? round4(lng) : undefined,
+      locationName: matchesPresetName ? undefined : item.locationName,
+      region: preset ? undefined : item.region,
+      lat: preset ? undefined : hasGps ? round4(lat) : undefined,
+      lng: preset ? undefined : hasGps ? round4(lng) : undefined,
+      googleQuery: preset && item.googleQuery === preset.googleQuery ? undefined : item.googleQuery,
       cost: cost || undefined,
       currency: currency === 'KRW' ? undefined : currency,
     },
     ITEM_KEYS,
   );
-  if (!hasGps) packed.g = coords.map(round4);
+  if (preset) packed.y = preset.id;
+  if (!preset && !hasGps) packed.g = coords.map(round4);
   if (completed) packed.k = 1;
 
   const flight = pack(flightMeta ?? {}, FLIGHT_KEYS);
@@ -138,18 +190,22 @@ function packItem(item: ItineraryItem): JsonObject {
   return packed;
 }
 
-function packTrip(trip: TripData): JsonObject {
-  const { exchangeRate, dayThemes = {}, items, checklist } = trip;
+function packTrip(trip: TripData, usePresetRef: boolean): JsonObject {
+  const { exchangeRate, travelers = 1, dayThemes = {}, items, checklist } = trip;
   const packed: JsonObject = {
     v: PAYLOAD_VERSION,
     ...pack(
-      { ...trip, exchangeRate: exchangeRate === DEFAULT_EXCHANGE_RATE ? undefined : exchangeRate },
+      {
+        ...trip,
+        exchangeRate: exchangeRate === DEFAULT_EXCHANGE_RATE ? undefined : exchangeRate,
+        travelers: travelers > 1 ? travelers : undefined,
+      },
       TRIP_KEYS,
     ),
   };
   const themes = Object.entries(dayThemes).filter(([, theme]) => theme !== '');
   if (themes.length > 0) packed.e = Object.fromEntries(themes);
-  if (items.length > 0) packed.i = items.map(packItem);
+  if (items.length > 0) packed.i = items.map((item) => packItem(item, usePresetRef));
   if (checklist.length > 0) {
     packed.c = checklist.map((entry) => ({
       ...pack(entry, CHECKLIST_KEYS),
@@ -160,16 +216,19 @@ function packTrip(trip: TripData): JsonObject {
 }
 
 /** `#share=…` with the whole trip inside. */
-export function encodeTripToShareHash(trip: TripData): string {
-  const packed = packTrip(trip);
+export function encodeTripToShareHash(
+  trip: TripData,
+  { omitMemos = false }: ShareEncodeOptions = {},
+): string {
+  const packed = packTrip(omitMemos ? trimTrip(trip) : trip, omitMemos);
   const json = JSON.stringify({ ...packed, h: checksum(JSON.stringify(packed)) });
   return SHARE_HASH_PREFIX + LZString.compressToEncodedURIComponent(json);
 }
 
 /** Link that opens this planner with the trip. */
-export function buildShareUrl(trip: TripData): string {
+export function buildShareUrl(trip: TripData, options?: ShareEncodeOptions): string {
   const { origin, pathname } = window.location;
-  return `${origin}${pathname}${encodeTripToShareHash(trip)}`;
+  return `${origin}${pathname}${encodeTripToShareHash(trip, options)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -191,19 +250,24 @@ function unpackList(
   return list.map((entry: unknown, index) => (isRecord(entry) ? unpackEntry(entry, index) : entry));
 }
 
-function unpackItem(packed: JsonObject, index: number): JsonObject {
+function unpackItem(packed: JsonObject, index: number, locale: Locale): JsonObject {
   const item = unpack(packed, ITEM_KEYS);
-  const { lat, lng } = item;
+  const preset = typeof packed.y === 'string' ? PRESET_BY_ID.get(packed.y) : undefined;
+  const lat = typeof item.lat === 'number' ? item.lat : preset?.lat;
+  const lng = typeof item.lng === 'number' ? item.lng : preset?.lng;
   const hasGps = typeof lat === 'number' && typeof lng === 'number';
   return {
     id: `shared-item-${index + 1}`,
     time: '',
     title: '',
-    locationName: '',
+    locationName: preset ? (locale === 'ja' ? preset.nameJa : preset.name) : '',
+    region: preset?.region,
+    googleQuery: preset?.googleQuery,
     cost: 0,
     currency: 'KRW',
     memo: '',
     ...item,
+    ...(hasGps && { lat, lng }),
     coords: hasGps ? latLonToScene(lat, lng) : packed.g,
     completed: packed.k === 1,
     ...(isRecord(packed.f) && { flightMeta: unpack(packed.f, FLIGHT_KEYS) }),
@@ -211,7 +275,7 @@ function unpackItem(packed: JsonObject, index: number): JsonObject {
   };
 }
 
-function unpackTrip(packed: JsonObject): JsonObject {
+function unpackTrip(packed: JsonObject, locale: Locale): JsonObject {
   return {
     title: '',
     subtitle: '',
@@ -219,7 +283,7 @@ function unpackTrip(packed: JsonObject): JsonObject {
     endDate: '',
     ...unpack(packed, TRIP_KEYS),
     ...(isRecord(packed.e) && { dayThemes: packed.e }),
-    items: unpackList(packed.i, unpackItem),
+    items: unpackList(packed.i, (entry, idx) => unpackItem(entry, idx, locale)),
     checklist: unpackList(packed.c, (entry, index) => ({
       id: `shared-check-${index + 1}`,
       text: '',
@@ -252,7 +316,7 @@ export function decodeTripFromHash(hash: string, locale: Locale = 'ko'): TripDat
   if (!hasShareHash(hash)) return null;
   const payload = readPayload(hash.slice(SHARE_HASH_PREFIX.length));
   if (!payload) throw new Error(translate(locale, 'share.invalidLink'));
-  return parseImportedTrip(JSON.stringify(unpackTrip(payload)), locale);
+  return parseImportedTrip(JSON.stringify(unpackTrip(payload, locale)), locale);
 }
 
 // ---------------------------------------------------------------------------

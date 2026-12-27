@@ -11,7 +11,9 @@ import type {
   ItineraryItem,
   Locale,
   RegionId,
+  SavedTripEntry,
   TripData,
+  TripLibrary,
 } from '../types/trip';
 import { inferRegionFromLatLng, latLonToScene } from './geo';
 
@@ -21,9 +23,12 @@ import { inferRegionFromLatLng, latLonToScene } from './geo';
  */
 export const STORAGE_KEY = 'krjp-3d-trip-v5';
 
-const BACKUP_KEY = `${STORAGE_KEY}-backup`;
+/** Holds every trip. The open one is also mirrored to `STORAGE_KEY`. */
+export const LIBRARY_STORAGE_KEY = 'krjp-3d-library-v1';
 
 export const MAX_TRIP_DAYS = 30;
+
+const MAX_TRAVELERS = 20;
 
 const CURRENCIES: Record<CurrencyCode, true> = { KRW: true, JPY: true };
 
@@ -153,6 +158,11 @@ function readExchangeRate(value: unknown): number {
     throw new TripFormatError('error.import.number', { field: 'import.exchangeRate' });
   }
   return value > 0 ? value : DEFAULT_EXCHANGE_RATE;
+}
+
+function readTravelers(value: unknown): number {
+  const valid = Number.isInteger(value) && Number(value) >= 1 && Number(value) <= MAX_TRAVELERS;
+  return valid ? Number(value) : 1;
 }
 
 /*
@@ -296,15 +306,16 @@ function withUniqueIds<T extends { id: string }>(entries: T[], prefix: string): 
   });
 }
 
-function readTrip(rawJson: string): TripData {
-  let parsed: unknown;
+function parseJson(rawJson: string): unknown {
   try {
-    parsed = JSON.parse(rawJson.replace(/^\uFEFF/, ''));
+    return JSON.parse(rawJson.replace(/^\uFEFF/, ''));
   } catch {
     throw new TripFormatError('error.import.json');
   }
+}
 
-  const raw = readObject(parsed, { field: 'import.trip' });
+function readTrip(value: unknown): TripData {
+  const raw = readObject(value, { field: 'import.trip' });
   const datePattern = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
   const items = sortItemsByDayAndOrder(
     withUniqueIds(readArray(raw.items, { field: 'import.items' }).map(readItem), 'item'),
@@ -329,6 +340,7 @@ function readTrip(rawJson: string): TripData {
     ),
     ...(dayThemes && { dayThemes }),
     exchangeRate: readExchangeRate(raw.exchangeRate),
+    travelers: readTravelers(raw.travelers),
     items,
     checklist: withUniqueIds(
       readArray(raw.checklist ?? [], { field: 'import.checklist' }).map(readChecklistItem),
@@ -343,7 +355,7 @@ function readTrip(rawJson: string): TripData {
  */
 export function parseImportedTrip(rawJson: string, locale: Locale = 'ko'): TripData {
   try {
-    return readTrip(rawJson);
+    return readTrip(parseJson(rawJson));
   } catch (error) {
     if (error instanceof TripFormatError) throw new Error(error.localize(locale));
     throw error;
@@ -362,15 +374,15 @@ export function loadTrip(locale: Locale = 'ko'): TripData {
     return raw === null ? createDefaultTrip(locale) : parseImportedTrip(raw, locale);
   } catch (error) {
     console.warn('저장된 여행을 불러오지 못해 빈 일정으로 시작합니다.', error);
-    if (raw !== null) backUp(raw);
+    if (raw !== null) backUp(STORAGE_KEY, raw);
     return createDefaultTrip(locale);
   }
 }
 
 /** Keeps unreadable data around, because the next save overwrites the main key. */
-function backUp(raw: string): void {
+function backUp(key: string, raw: string): void {
   try {
-    localStorage.setItem(BACKUP_KEY, raw);
+    localStorage.setItem(`${key}-backup`, raw);
   } catch (error) {
     console.warn('손상된 여행 데이터를 백업하지 못했습니다.', error);
   }
@@ -386,6 +398,143 @@ export function saveTrip(trip: TripData): boolean {
     return false;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Trip library
+// ---------------------------------------------------------------------------
+
+function createEntry(trip: TripData): SavedTripEntry {
+  return { id: generateId('trip'), updatedAt: new Date().toISOString(), trip };
+}
+
+function createLibrary(trip: TripData): TripLibrary {
+  const entry = createEntry(trip);
+  return { activeId: entry.id, entries: [entry] };
+}
+
+/** The entry with its trip checked, or null when it cannot be used. */
+function readLibraryEntry(value: unknown): SavedTripEntry | null {
+  if (!isRecord(value)) return null;
+  const { id, updatedAt } = value;
+  try {
+    return {
+      id: typeof id === 'string' ? id : '',
+      updatedAt:
+        typeof updatedAt === 'string' && !Number.isNaN(Date.parse(updatedAt))
+          ? updatedAt
+          : new Date().toISOString(),
+      trip: readTrip(value.trip),
+    };
+  } catch (error) {
+    console.warn('보관함의 여행 하나를 불러오지 못했습니다.', error);
+    return null;
+  }
+}
+
+/** The saved library, or null when there is none with a usable trip in it. */
+function readSavedLibrary(): TripLibrary | null {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(LIBRARY_STORAGE_KEY);
+    if (raw === null) return null;
+
+    const saved = parseJson(raw);
+    const savedEntries = isRecord(saved) && Array.isArray(saved.entries) ? saved.entries : [];
+    const readable = savedEntries.map(readLibraryEntry).filter((entry) => entry !== null);
+    // One damaged trip must not take the others down with it.
+    if (readable.length === 0 || readable.length < savedEntries.length) {
+      backUp(LIBRARY_STORAGE_KEY, raw);
+    }
+    if (readable.length === 0) return null;
+
+    const entries = withUniqueIds(readable, 'trip');
+    const active = entries.find(({ id }) => isRecord(saved) && id === saved.activeId) ?? entries[0];
+    return { activeId: active.id, entries };
+  } catch (error) {
+    console.warn('여행 보관함을 불러오지 못했습니다.', error);
+    if (raw !== null) backUp(LIBRARY_STORAGE_KEY, raw);
+    return null;
+  }
+}
+
+/**
+ * Every saved trip. Without a library, it starts with the single trip that earlier versions saved,
+ * or with an empty one in the given language.
+ */
+export function loadTripLibrary(locale: Locale = 'ko'): TripLibrary {
+  return readSavedLibrary() ?? createLibrary(loadTrip(locale));
+}
+
+/** Returns false when the browser refused to store the library. */
+export function saveTripLibrary(library: TripLibrary): boolean {
+  try {
+    localStorage.setItem(LIBRARY_STORAGE_KEY, JSON.stringify(library));
+  } catch (error) {
+    console.warn('여행 보관함을 저장하지 못했습니다.', error);
+    return false;
+  }
+  // Only a copy for older versions, so the library counts as saved even if this fails.
+  saveTrip(getActiveTripEntry(library).trip);
+  return true;
+}
+
+export function getActiveTripEntry(library: TripLibrary): SavedTripEntry {
+  return library.entries.find(({ id }) => id === library.activeId) ?? library.entries[0];
+}
+
+/*
+ * The helpers below return a new library and leave the given one untouched. When there is nothing
+ * to change they return the given one, so React can skip the update.
+ */
+
+export function updateActiveTripInLibrary(library: TripLibrary, nextTrip: TripData): TripLibrary {
+  const active = getActiveTripEntry(library);
+  if (active.trip === nextTrip) return library;
+  const updated = { ...active, updatedAt: new Date().toISOString(), trip: nextTrip };
+  return {
+    activeId: active.id,
+    entries: library.entries.map((entry) => (entry === active ? updated : entry)),
+  };
+}
+
+/** Adds the trip at the end and opens it. */
+export function addTripToLibrary(library: TripLibrary, trip: TripData): TripLibrary {
+  const entry = createEntry(trip);
+  return { activeId: entry.id, entries: [...library.entries, entry] };
+}
+
+/** Puts a copy right behind the original. The open trip stays open. */
+export function duplicateTripInLibrary(
+  library: TripLibrary,
+  entryId: string,
+  copySuffix: string,
+): TripLibrary {
+  const index = library.entries.findIndex(({ id }) => id === entryId);
+  if (index === -1) return library;
+  const { trip } = library.entries[index];
+  const copy = createEntry({ ...trip, title: `${trip.title} (${copySuffix})` });
+  const entries = [...library.entries];
+  entries.splice(index + 1, 0, copy);
+  return { ...library, entries };
+}
+
+/** Deleting the open trip opens its neighbour. Deleting the last one leaves a fresh empty trip. */
+export function deleteTripFromLibrary(
+  library: TripLibrary,
+  entryId: string,
+  locale: Locale = 'ko',
+): TripLibrary {
+  const index = library.entries.findIndex(({ id }) => id === entryId);
+  if (index === -1) return library;
+  const entries = library.entries.filter(({ id }) => id !== entryId);
+  if (entries.length === 0) return createLibrary(createDefaultTrip(locale));
+  if (library.activeId !== entryId) return { ...library, entries };
+  return { activeId: entries[Math.min(index, entries.length - 1)].id, entries };
+}
+
+// ---------------------------------------------------------------------------
+// Backup file
+// ---------------------------------------------------------------------------
 
 export function exportTripToJson(trip: TripData): void {
   const now = new Date();
@@ -428,6 +577,49 @@ export function formatKRW(amount: number): string {
 
 export function formatJPY(amount: number): string {
   return `¥${Math.round(amount).toLocaleString('ko-KR')}`;
+}
+
+/*
+ * Frankfurter publishes the daily reference rates of central banks. Its old address,
+ * api.frankfurter.app, redirects here without CORS headers, which browsers refuse to follow.
+ */
+const LIVE_RATE_URL = 'https://api.frankfurter.dev/v1/latest?from=JPY&to=KRW';
+const LIVE_RATE_TIMEOUT_MS = 5000;
+const MIN_LIVE_RATE = 400;
+const MAX_LIVE_RATE = 2000;
+
+/**
+ * Latest KRW per 100 JPY, rounded to a whole number, and the date it was published. Throws an Error
+ * when the service cannot be reached or answers with something implausible.
+ */
+export async function fetchLiveJpyToKrwRate(
+  signal?: AbortSignal,
+): Promise<{ ratePer100Jpy: number; date: string }> {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal?.aborted) abort();
+  signal?.addEventListener('abort', abort);
+  const timer = setTimeout(abort, LIVE_RATE_TIMEOUT_MS);
+
+  let data: unknown;
+  try {
+    const response = await fetch(LIVE_RATE_URL, { signal: controller.signal });
+    data = response.ok ? await response.json() : null;
+  } catch {
+    throw new Error('Could not reach the exchange rate service.');
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
+  }
+
+  const krwPerJpy = isRecord(data) && isRecord(data.rates) ? data.rates.KRW : undefined;
+  const date = isRecord(data) ? data.date : undefined;
+  const ratePer100Jpy = typeof krwPerJpy === 'number' ? Math.round(krwPerJpy * 100) : NaN;
+  const plausible = ratePer100Jpy >= MIN_LIVE_RATE && ratePer100Jpy <= MAX_LIVE_RATE;
+  if (!plausible || typeof date !== 'string') {
+    throw new Error('The exchange rate service sent an unusable answer.');
+  }
+  return { ratePer100Jpy, date };
 }
 
 // ---------------------------------------------------------------------------

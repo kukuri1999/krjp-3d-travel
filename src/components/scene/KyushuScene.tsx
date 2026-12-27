@@ -12,6 +12,7 @@ import type {
   TimeOfDay,
 } from '../../types/trip';
 import { useLatestCallback } from '../../hooks/useLatestCallback';
+import { getTourStopState } from '../../utils/tourState';
 import { Atmosphere } from './Atmosphere';
 import { CameraRig } from './CameraRig';
 import { DioramaWorld } from './DioramaWorld';
@@ -168,10 +169,10 @@ export function KyushuScene({
 
   const hotelItems = useMemo(() => items.filter((item) => item.category === 'hotel'), [items]);
 
-  // The nearest stop, so the label switches to the destination halfway through a leg.
+  // The destination as soon as the vehicle sets off, the same stop the tour bar shows.
   const activeTourIndex =
     isTourActive && items.length > 0
-      ? Math.min(items.length - 1, Math.max(0, Math.round(tourProgress)))
+      ? getTourStopState(tourProgress, items.length).activeIndex
       : null;
 
   return (

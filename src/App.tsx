@@ -1,7 +1,7 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { Component, lazy, memo, Suspense, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { _roots, addAfterEffect } from '@react-three/fiber';
-import { DetailedStreetMap } from './components/map/DetailedStreetMap';
 import { KyushuScene } from './components/scene/KyushuScene';
 import { TemplateDialog } from './components/ui/BudgetPanel';
 import { departureTitle, ItemModal } from './components/ui/ItemModal';
@@ -9,15 +9,20 @@ import type { ItemDraft, ItemKind, NewItem } from './components/ui/ItemModal';
 import { ItineraryPanel } from './components/ui/ItineraryPanel';
 import type { ItineraryPanelProps } from './components/ui/ItineraryPanel';
 import { SceneToolbar } from './components/ui/SceneToolbar';
-import { IncomingShareModal, ShareModal } from './components/ui/ShareModal';
 import { StepNavigator } from './components/ui/StepNavigator';
 import { ToastStack } from './components/ui/ToastStack';
 import { TourControls } from './components/ui/TourControls';
-import { createTripFromTemplate, TEMPLATE_PLACES, TRIP_TEMPLATES } from './data/defaultTrip';
+import {
+  createDefaultTrip,
+  createTripFromTemplate,
+  TEMPLATE_PLACES,
+  TRIP_TEMPLATES,
+} from './data/defaultTrip';
 import { AIRPORT_PRESETS, PRESET_LOCATIONS } from './data/presets';
 import { useLatestCallback } from './hooks/useLatestCallback';
 import { useMediaQuery } from './hooks/useMediaQuery';
 import { useToasts } from './hooks/useToasts';
+import type { ToastTone } from './hooks/useToasts';
 import { localizedName, readSavedLocale, useLocale } from './i18n/LocaleContext';
 import { translate } from './i18n/translations';
 import type {
@@ -30,18 +35,49 @@ import type {
   RegionId,
   TimeOfDay,
   TripData,
+  TripLibrary,
   TripTemplateId,
 } from './types/trip';
 import { clearShareHash, decodeTripFromHash, hasShareHash } from './utils/shareUrl';
 import {
+  addTripToLibrary,
+  deleteTripFromLibrary,
+  duplicateTripInLibrary,
   exportTripToJson,
   generateId,
-  loadTrip,
+  getActiveTripEntry,
+  LIBRARY_STORAGE_KEY,
+  loadTripLibrary,
   MAX_TRIP_DAYS,
   parseImportedTrip,
-  saveTrip,
+  saveTripLibrary,
   sortItemsByDayAndOrder,
+  updateActiveTripInLibrary,
 } from './utils/storage';
+import { getNextStepProgress, getPrevStepProgress, getTourStopState } from './utils/tourState';
+
+// Only downloaded once they are opened.
+const DetailedStreetMap = lazy(() =>
+  import('./components/map/DetailedStreetMap').then((module) => ({
+    default: module.DetailedStreetMap,
+  })),
+);
+const PrintSummaryModal = lazy(() =>
+  import('./components/ui/PrintSummaryModal').then((module) => ({
+    default: module.PrintSummaryModal,
+  })),
+);
+const ShareModal = lazy(() =>
+  import('./components/ui/ShareModal').then((module) => ({ default: module.ShareModal })),
+);
+const IncomingShareModal = lazy(() =>
+  import('./components/ui/ShareModal').then((module) => ({ default: module.IncomingShareModal })),
+);
+const TripLibraryModal = lazy(() =>
+  import('./components/ui/TripLibraryModal').then((module) => ({
+    default: module.TripLibraryModal,
+  })),
+);
 
 type Vec3 = [number, number, number];
 type MapMode = '3d' | 'detail';
@@ -71,10 +107,6 @@ interface Editor {
 const TOUR_RATE = 0.28;
 /** Keeps the tour from leaping ahead after a stall. */
 const MAX_FRAME_SECONDS = 0.25;
-/** Absorbs rounding error, so 2.9999 counts as stop 3. */
-const STOP_EPSILON = 1e-3;
-/** While playing, "previous" this soon after a stop skips to the one before it. */
-const STEP_BACK_GRACE = 0.3;
 
 /** Space the docked panel takes from the map: its width plus margins. */
 const PANEL_INSET = 416;
@@ -109,6 +141,11 @@ const REGION_VIEWS: Record<RegionId, CameraFocusPreset> = {
 
 const SHOW_LABELS_KEY = 'krjp-3d-show-labels';
 
+const LOAD_FAILED: Record<Locale, string> = {
+  ko: '화면을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.',
+  ja: '画面を読み込めませんでした。通信環境を確認して、ページを再読み込みしてください。',
+};
+
 /** Memoized because the tour re-renders the app on every frame. */
 const MemoItineraryPanel = memo(ItineraryPanel);
 
@@ -131,8 +168,35 @@ function getTripView(items: ItineraryItem[]): CameraFocusPreset {
   return [...counts].sort(([, a], [, b]) => b - a)[0]?.[0] ?? 'all';
 }
 
-function stopIndexAt(progress: number): number {
-  return Math.floor(progress + STOP_EPSILON);
+/** An empty trip that still is as the app made it, so nothing is lost when another takes its place. */
+function isUntouched(trip: TripData, locale: Locale): boolean {
+  const fresh = createDefaultTrip(locale);
+  return (
+    trip.items.length === 0 &&
+    trip.title === fresh.title &&
+    trip.subtitle === fresh.subtitle &&
+    trip.dayCount === fresh.dayCount &&
+    trip.checklist.length === fresh.checklist.length &&
+    trip.checklist.every(({ text, checked }, i) => !checked && text === fresh.checklist[i].text)
+  );
+}
+
+/**
+ * Removes the routes of stops that are now reached from somewhere else than before. A route that was
+ * just typed in stays, as do those of new stops.
+ */
+function clearStaleRoutes(previous: ItineraryItem[], next: ItineraryItem[]): ItineraryItem[] {
+  const before = new Map(
+    previous.map(({ id, routeSummary }, i) => [id, { routeSummary, from: previous[i - 1]?.id }]),
+  );
+  return next.map((item, i) => {
+    const old = before.get(item.id);
+    const isStale =
+      item.routeSummary !== undefined &&
+      item.routeSummary === old?.routeSummary &&
+      old.from !== next[i - 1]?.id;
+    return isStale ? { ...item, routeSummary: undefined } : item;
+  });
 }
 
 /** Adds an item to its day in time order, leaving manually arranged neighbours alone. */
@@ -257,9 +321,22 @@ function localizeTrip(trip: TripData, locale: Locale): TripData {
   };
 }
 
+/** Changing the language is no edit, so the entries keep their dates. */
+function localizeLibrary(library: TripLibrary, locale: Locale): TripLibrary {
+  return {
+    ...library,
+    entries: library.entries.map((entry) => ({ ...entry, trip: localizeTrip(entry.trip, locale) })),
+  };
+}
+
 export default function App() {
   const { locale, t } = useLocale();
-  const [trip, setTrip] = useState<TripData>(() => loadTrip(readSavedLocale()));
+  const [library, setLibrary] = useState<TripLibrary>(() => loadTripLibrary(readSavedLocale()));
+  /** A shared trip on display. It never touches the library unless the user saves it. */
+  const [previewTrip, setPreviewTrip] = useState<TripData | null>(null);
+  const isPreviewingShared = previewTrip !== null;
+  const activeEntry = getActiveTripEntry(library);
+  const trip = previewTrip ?? activeEntry.trip;
   const [selectedDay, setSelectedDay] = useState<DayNumber | 'all'>('all');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ItineraryPanelProps['activeTab']>('timeline');
@@ -277,11 +354,10 @@ export default function App() {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [showLabels, setShowLabels] = useState(readShowLabels);
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
   /** A trip from a share link that is waiting for the user to decide what to do with it. */
   const [incomingTrip, setIncomingTrip] = useState<TripData | null>(null);
-  /** The user's own trip, put aside while `trip` holds a shared one that is not saved. */
-  const [ownTrip, setOwnTrip] = useState<TripData | null>(null);
-  const isPreviewingShared = ownTrip !== null;
 
   const [isTourActive, setIsTourActive] = useState(false);
   const [isTourPlaying, setIsTourPlaying] = useState(false);
@@ -298,6 +374,8 @@ export default function App() {
     day === 'all' ? items : items.filter((item) => item.day === day);
   const visibleItems = getStopsOf(selectedDay);
   const lastStop = Math.max(0, items.length - 1);
+  /** The stop the tour shows: the destination while under way, just as on the map and tour bar. */
+  const getActiveStop = (progress: number) => getTourStopState(progress, items.length).activeIndex;
   const pickMode = editor?.picking ?? false;
   const panelVisible = panelOpen && !pickMode;
   /** Below this width the panel covers the map instead of sitting beside it. */
@@ -305,10 +383,43 @@ export default function App() {
 
   const reportSaveFailure = useLatestCallback(() => showToast(t('toast.saveFailed'), 'error'));
 
+  /** Edits the trip on display: the shared one during a preview, otherwise the open one. */
+  const setTrip = (update: (current: TripData) => TripData) => {
+    if (isPreviewingShared) {
+      setPreviewTrip((current) => current && update(current));
+    } else {
+      setLibrary((current) =>
+        updateActiveTripInLibrary(current, update(getActiveTripEntry(current).trip)),
+      );
+    }
+  };
+
+  /** The library as another tab saved it. Saving it again would make the tabs answer each other. */
+  const syncedLibraryRef = useRef<TripLibrary | null>(null);
+
   useEffect(() => {
+    if (library === syncedLibraryRef.current) return;
+    if (!saveTripLibrary(library)) reportSaveFailure();
+  }, [library, reportSaveFailure]);
+
+  /** Without this, the next edit here would undo what another tab saved, such as a shared trip. */
+  const syncWithOtherTab = useLatestCallback((event: StorageEvent) => {
+    if (event.key !== LIBRARY_STORAGE_KEY || event.newValue === null) return;
+    const saved = localizeLibrary(loadTripLibrary(locale), locale);
+    const isStillThere = saved.entries.some(({ id }) => id === activeEntry.id);
+    const synced = isStillThere ? { ...saved, activeId: activeEntry.id } : saved;
+    syncedLibraryRef.current = synced;
+    setLibrary(synced);
     if (isPreviewingShared) return;
-    if (!saveTrip(trip)) reportSaveFailure();
-  }, [trip, isPreviewingShared, reportSaveFailure]);
+    const { trip: nextTrip } = getActiveTripEntry(synced);
+    if (!isStillThere) showFromStart(nextTrip);
+    else if (selectedDay !== 'all' && selectedDay > nextTrip.dayCount) setSelectedDay('all');
+  });
+
+  useEffect(() => {
+    window.addEventListener('storage', syncWithOtherTab);
+    return () => window.removeEventListener('storage', syncWithOtherTab);
+  }, [syncWithOtherTab]);
 
   useEffect(() => {
     try {
@@ -319,7 +430,8 @@ export default function App() {
   }, [showLabels]);
 
   const applyLocale = useLatestCallback((nextLocale: Locale) => {
-    setTrip((current) => localizeTrip(current, nextLocale));
+    setPreviewTrip((current) => current && localizeTrip(current, nextLocale));
+    setLibrary((current) => localizeLibrary(current, nextLocale));
     // Messages on screen are still in the previous language.
     toasts.forEach(({ id }) => dismissToast(id));
   });
@@ -415,7 +527,7 @@ export default function App() {
 
   const enableFollow = () => {
     setFollowCamera(true);
-    const stop = items[Math.round(progressRef.current)];
+    const stop = items[getActiveStop(progressRef.current)];
     if (isTourActive && !isTourPlaying && stop) focusItem(stop);
   };
 
@@ -498,7 +610,7 @@ export default function App() {
     const previous = progressRef.current;
     const next = Math.min(lastStop, previous + seconds * tourSpeed * TOUR_RATE);
     setProgress(next);
-    if (stopIndexAt(next) !== stopIndexAt(previous)) selectStop(stopIndexAt(next));
+    if (getActiveStop(next) !== getActiveStop(previous)) selectStop(getActiveStop(next));
 
     if (next >= lastStop) {
       setIsTourPlaying(false);
@@ -542,7 +654,7 @@ export default function App() {
     // The tour covers the whole trip, so its stop numbers only match the full list.
     setSelectedDay('all');
     setActiveTab('timeline');
-    selectStop(stopIndexAt(progressRef.current));
+    selectStop(getActiveStop(progressRef.current));
     setFocus((current) => ({ ...current, preset: null }));
     setIsTourActive(true);
     setIsTourPlaying(true);
@@ -554,7 +666,7 @@ export default function App() {
     setProgress(target);
     setIsTourActive(true);
     setSelectedDay('all');
-    selectStop(stopIndexAt(target));
+    selectStop(getActiveStop(target));
   };
 
   const stepTour = (index: number) => {
@@ -563,17 +675,14 @@ export default function App() {
     if (stop) focusItem(stop);
   };
 
-  const stepPrev = () => {
-    const grace = isTourPlaying ? STEP_BACK_GRACE : STOP_EPSILON;
-    stepTour(Math.max(0, Math.ceil(progressRef.current - grace) - 1));
-  };
+  const stepPrev = () => stepTour(getPrevStepProgress(progressRef.current, items.length));
 
-  const stepNext = () => stepTour(Math.min(lastStop, stopIndexAt(progressRef.current) + 1));
+  const stepNext = () => stepTour(getNextStepProgress(progressRef.current, items.length));
 
   const scrubTour = (progress: number) => {
-    const previousStop = stopIndexAt(progressRef.current);
+    const previousStop = getActiveStop(progressRef.current);
     seekTour(progress);
-    const index = stopIndexAt(progress);
+    const index = getActiveStop(progress);
     const stop = items[index];
     if (followCamera && stop && (index !== previousStop || progress === index)) focusItem(stop);
   };
@@ -595,8 +704,9 @@ export default function App() {
   // Itinerary
   // ---------------------------------------------------------------------------
 
-  /** Stores a changed list and keeps the tour at the stop it had reached. */
-  const commitItems = (nextItems: ItineraryItem[], patch: Partial<TripData> = {}) => {
+  /** Stores a changed list and keeps the tour at the stop it is showing. */
+  const commitItems = (changedItems: ItineraryItem[], patch: Partial<TripData> = {}) => {
+    const nextItems = clearStaleRoutes(items, changedItems);
     setTrip((current) => {
       // An overnight flight may land on the day after the last one.
       const dayCount = Math.max(current.dayCount, ...nextItems.map(({ day }) => day));
@@ -604,10 +714,11 @@ export default function App() {
     });
 
     const progress = progressRef.current;
-    const stopIndex = stopIndexAt(progress);
+    const stopIndex = getActiveStop(progress);
     const movedTo = nextItems.findIndex((item) => item.id === items[stopIndex]?.id);
-    const nextProgress = movedTo === -1 ? stopIndex : movedTo + Math.max(0, progress - stopIndex);
-    setProgress(Math.min(nextProgress, Math.max(0, nextItems.length - 1)));
+    // On the way to a stop, the distance left to it stays the same.
+    const nextProgress = movedTo === -1 ? progress : movedTo - (stopIndex - progress);
+    setProgress(getTourStopState(nextProgress, nextItems.length).progress);
     if (nextItems.length < 2) resetTour();
   };
 
@@ -665,8 +776,14 @@ export default function App() {
   };
 
   const handleDeleteItem = (id: string) => {
-    commitItems(items.filter((item) => item.id !== id));
-    if (selectedItemId === id) setSelectedItemId(null);
+    const nextItems = items.filter((item) => item.id !== id);
+    commitItems(nextItems);
+    if (selectedItemId === id) {
+      // A tour goes on with the stop that took its place.
+      const { activeIndex } = getTourStopState(progressRef.current, nextItems.length);
+      const isTourLeft = isTourActive && nextItems.length > 1;
+      setSelectedItemId(isTourLeft ? nextItems[activeIndex].id : null);
+    }
     showToast(t('toast.itemDeleted'));
   };
 
@@ -688,6 +805,28 @@ export default function App() {
     commitItems(insertByTime(items.filter((other) => other.id !== id), moved));
     selectItem(moved);
     showToast(t('toast.itemUpdated'));
+  };
+
+  /** `targetIndex` is the position among the other stops of the target day. */
+  const handleReorderItem = (id: string, targetDay: DayNumber, targetIndex: number) => {
+    const item = items.find((candidate) => candidate.id === id);
+    if (!item) return;
+    const others = items.filter((other) => other.id !== id);
+    const nextStop = others.filter(({ day }) => day === targetDay).at(targetIndex);
+    const insertAt = nextStop
+      ? others.indexOf(nextStop)
+      : others.filter(({ day }) => day <= targetDay).length;
+    const moved = { ...item, day: targetDay };
+    const next = [...others.slice(0, insertAt), moved, ...others.slice(insertAt)];
+
+    if (item.day !== targetDay) {
+      commitItems(next);
+      selectItem(moved);
+      showToast(t('toast.itemUpdated'));
+    } else if (next.some((other, index) => other.id !== items[index].id)) {
+      commitItems(next);
+      showAutoSaved();
+    }
   };
 
   const handleAddDay = () => {
@@ -772,7 +911,12 @@ export default function App() {
       next.dayCount = dayCountForDates(next);
       if (selectedDay !== 'all' && selectedDay > next.dayCount) setSelectedDay('all');
     }
-    setTrip(next);
+    setTrip(() => next);
+    showAutoSaved();
+  };
+
+  const handleUpdateTravelers = (travelers: number) => {
+    setTrip((current) => ({ ...current, travelers }));
     showAutoSaved();
   };
 
@@ -781,17 +925,25 @@ export default function App() {
     showAutoSaved();
   };
 
-  const replaceTrip = (nextTrip: TripData) => {
-    setTrip(nextTrip);
+  /** Resets the view for a trip that takes the place of the one on display. */
+  const showFromStart = (nextTrip: TripData, view = getTripView(nextTrip.items)) => {
     setSelectedDay('all');
     stopTour();
+    focusPreset(view);
+    setEditor(null);
     // The detailed map fits the new stops themselves rather than the region they are in.
     setFitDayNonce((nonce) => nonce + 1);
   };
 
+  /** Puts a trip in the place of the one on display. */
+  const replaceTrip = (nextTrip: TripData, view: CameraFocusPreset) => {
+    setTrip(() => nextTrip);
+    showFromStart(nextTrip, view);
+  };
+
   const applyImport = useLatestCallback((text: string) => {
     try {
-      replaceTrip(parseImportedTrip(text, locale));
+      replaceTrip(parseImportedTrip(text, locale), 'all');
       showToast(t('toast.imported'));
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('toast.importFailed'), 'error');
@@ -804,11 +956,63 @@ export default function App() {
 
   const handleApplyTemplate = (id: TripTemplateId) => {
     const nextTrip = createTripFromTemplate(id, locale);
-    replaceTrip(nextTrip);
-    focusPreset(TEMPLATE_VIEWS[id]);
+    replaceTrip(nextTrip, TEMPLATE_VIEWS[id]);
     setActiveTab('timeline');
     setTemplatesOpen(false);
     showToast(t('toast.templateApplied', { name: nextTrip.title }));
+  };
+
+  const openPrint = () => {
+    setIsTourPlaying(false);
+    setPrintOpen(true);
+  };
+
+  // ---------------------------------------------------------------------------
+  // Library
+  // ---------------------------------------------------------------------------
+
+  const openLibrary = () => {
+    setIsTourPlaying(false);
+    setLibraryOpen(true);
+  };
+
+  const leavePreview = () => {
+    setPreviewTrip(null);
+    setIncomingTrip(null);
+    clearShareHash();
+  };
+
+  const handleSelectTrip = (entryId: string) => {
+    const entry = library.entries.find(({ id }) => id === entryId);
+    if (!entry || (!isPreviewingShared && entry === activeEntry)) return;
+    leavePreview();
+    setLibrary((current) => ({ ...current, activeId: entryId }));
+    showFromStart(entry.trip);
+    showToast(t('library.switchedToast', { title: entry.trip.title }));
+  };
+
+  /** Adds a trip next to the saved ones and opens it. */
+  const handleCreateTrip = (templateId: TripTemplateId) => {
+    const nextTrip = createTripFromTemplate(templateId, locale);
+    leavePreview();
+    setLibrary((current) => addTripToLibrary(current, nextTrip));
+    showFromStart(nextTrip, TEMPLATE_VIEWS[templateId]);
+    setActiveTab('timeline');
+    showToast(t('library.createdToast', { title: nextTrip.title }));
+  };
+
+  const handleDuplicateTrip = (entryId: string) => {
+    setLibrary((current) => duplicateTripInLibrary(current, entryId, t('library.copySuffix')));
+    showToast(t('library.duplicatedToast'));
+  };
+
+  const handleDeleteTrip = (entryId: string) => {
+    const next = deleteTripFromLibrary(library, entryId, locale);
+    setLibrary(next);
+    if (!isPreviewingShared && next.activeId !== library.activeId) {
+      showFromStart(getActiveTripEntry(next).trip);
+    }
+    showToast(t('library.deletedToast'));
   };
 
   // ---------------------------------------------------------------------------
@@ -821,20 +1025,25 @@ export default function App() {
   };
 
   const showSharedTrip = (sharedTrip: TripData) => {
-    replaceTrip(sharedTrip);
-    focusPreset(getTripView(sharedTrip.items));
+    showFromStart(sharedTrip);
     setActiveTab('timeline');
-    setEditor(null);
     setTemplatesOpen(false);
     setShareModalOpen(false);
+    setLibraryOpen(false);
+    setPrintOpen(false);
     setIncomingTrip(null);
   };
 
-  /** From here on the shared trip is the user's own, and gets saved like any other change. */
-  const adoptSharedTrip = ({ title }: TripData) => {
-    setOwnTrip(null);
-    clearShareHash();
-    showToast(t('share.loadedToast', { title }));
+  /** Adds the shared trip next to the saved ones and opens it. */
+  const saveSharedTrip = (sharedTrip: TripData) => {
+    leavePreview();
+    setLibrary((current) =>
+      // The empty trip of a first visit is not worth keeping.
+      current.entries.length === 1 && isUntouched(current.entries[0].trip, locale)
+        ? updateActiveTripInLibrary(current, sharedTrip)
+        : addTripToLibrary(current, sharedTrip),
+    );
+    showToast(t('share.loadedToast', { title: sharedTrip.title }));
   };
 
   /** Reads the address bar. The link stays there until the user has decided. */
@@ -853,12 +1062,12 @@ export default function App() {
     }
 
     const sharedTrip = localizeTrip(decoded, locale);
-    if ((ownTrip ?? trip).items.length > 0) {
+    if (library.entries.some((entry) => entry.trip.items.length > 0)) {
       setIsTourPlaying(false);
       setIncomingTrip(sharedTrip);
     } else {
       showSharedTrip(sharedTrip);
-      adoptSharedTrip(sharedTrip);
+      saveSharedTrip(sharedTrip);
     }
   });
 
@@ -869,13 +1078,8 @@ export default function App() {
   }, [openShareLink]);
 
   const returnToOwnTrip = () => {
-    setIncomingTrip(null);
-    clearShareHash();
-    if (!ownTrip) return;
-    // The language may have changed during the preview.
-    replaceTrip(localizeTrip(ownTrip, locale));
-    setEditor(null);
-    setOwnTrip(null);
+    leavePreview();
+    if (isPreviewingShared) showFromStart(activeEntry.trip);
   };
 
   const panelHandlers = {
@@ -889,8 +1093,10 @@ export default function App() {
     onDeleteItem: useLatestCallback(handleDeleteItem),
     onMoveItem: useLatestCallback(handleMoveItem),
     onMoveItemToDay: useLatestCallback(handleMoveItemToDay),
+    onReorderItem: useLatestCallback(handleReorderItem),
     onToggleComplete: useLatestCallback(handleToggleComplete),
     onUpdateTripMeta: useLatestCallback(handleUpdateTripMeta),
+    onUpdateTravelers: useLatestCallback(handleUpdateTravelers),
     onToggleChecklist: useLatestCallback((id: string) =>
       updateChecklist((checklist) =>
         checklist.map((entry) => (entry.id === id ? { ...entry, checked: !entry.checked } : entry)),
@@ -912,6 +1118,9 @@ export default function App() {
     onImportJson: useLatestCallback(handleImportJson),
     onSelectTemplate: useLatestCallback(handleApplyTemplate),
     onOpenShare: useLatestCallback(openShare),
+    onOpenLibrary: useLatestCallback(openLibrary),
+    onOpenPrint: useLatestCallback(openPrint),
+    onNotify: useLatestCallback((message: string, tone?: ToastTone) => showToast(message, tone)),
     onClosePanel: useLatestCallback(() => togglePanel(false)),
   } satisfies Partial<ItineraryPanelProps>;
 
@@ -929,10 +1138,12 @@ export default function App() {
   const previewBanner = isPreviewingShared && !pickMode && (
     <PreviewBanner
       title={trip.title}
-      onSave={() => adoptSharedTrip(trip)}
+      onSave={() => saveSharedTrip(trip)}
       onReturn={returnToOwnTrip}
     />
   );
+  const reportLoadFailure = () => showToast(LOAD_FAILED[locale], 'error');
+
   /** On narrow screens the banner sits above the panel, as there is no map beside it. */
   const isBannerInPanel = panelVisible && !canDockPanel;
 
@@ -967,22 +1178,29 @@ export default function App() {
           />
         </div>
         {mapMode === 'detail' && (
-          <DetailedStreetMap
-            items={items}
-            selectedDay={selectedDay}
-            selectedItemId={selectedItemId}
-            locale={locale}
-            pickMode={pickMode}
-            insetLeft={panelVisible && canDockPanel ? PANEL_INSET : 0}
-            focusPreset={focus.preset}
-            focusItemNonce={focusItemNonce}
-            fitDayNonce={fitDayNonce}
-            isTourActive={isTourActive}
-            tourProgress={tourProgress}
-            onSelectItem={selectItemById}
-            onEditItem={panelHandlers.onEditItem}
-            onPickLocation={handlePickLocation}
-          />
+          <LazyView
+            onError={() => {
+              setMapMode('3d');
+              reportLoadFailure();
+            }}
+          >
+            <DetailedStreetMap
+              items={items}
+              selectedDay={selectedDay}
+              selectedItemId={selectedItemId}
+              locale={locale}
+              pickMode={pickMode}
+              insetLeft={panelVisible && canDockPanel ? PANEL_INSET : 0}
+              focusPreset={focus.preset}
+              focusItemNonce={focusItemNonce}
+              fitDayNonce={fitDayNonce}
+              isTourActive={isTourActive}
+              tourProgress={tourProgress}
+              onSelectItem={selectItemById}
+              onEditItem={panelHandlers.onEditItem}
+              onPickLocation={handlePickLocation}
+            />
+          </LazyView>
         )}
       </main>
 
@@ -995,8 +1213,11 @@ export default function App() {
         {isBannerInPanel && previewBanner}
         <div className="min-h-0 flex-1">
           <MemoItineraryPanel
+            // Half-finished edits must not carry over into another trip.
+            key={isPreviewingShared ? 'preview' : activeEntry.id}
             {...panelHandlers}
             trip={trip}
+            tripCount={library.entries.length}
             selectedDay={selectedDay}
             selectedItemId={selectedItemId}
             mapMode={mapMode}
@@ -1051,6 +1272,7 @@ export default function App() {
               isTourPlaying={isTourPlaying}
               isPanelOpen={panelOpen}
               isPicking={pickMode}
+              tripCount={library.entries.length}
               onChangeMapMode={changeMapMode}
               onFocusPreset={handleFocusPreset}
               onChangeTimeOfDay={setTimeOfDay}
@@ -1061,6 +1283,7 @@ export default function App() {
                 setIsTourPlaying(false);
                 setTemplatesOpen(true);
               }}
+              onOpenLibrary={openLibrary}
               onOpenShare={openShare}
             />
           </div>
@@ -1107,30 +1330,102 @@ export default function App() {
         <TemplateDialog onApply={handleApplyTemplate} onClose={() => setTemplatesOpen(false)} />
       )}
 
-      <ShareModal
-        isOpen={shareModalOpen}
-        trip={trip}
-        onClose={() => setShareModalOpen(false)}
-        onCopied={() => showToast(t('share.copied'))}
-      />
+      {shareModalOpen && (
+        <LazyView
+          onError={() => {
+            setShareModalOpen(false);
+            reportLoadFailure();
+          }}
+        >
+          <ShareModal
+            isOpen
+            trip={trip}
+            onClose={() => setShareModalOpen(false)}
+            onCopied={() => showToast(t('share.copied'))}
+          />
+        </LazyView>
+      )}
+
+      {libraryOpen && (
+        <LazyView
+          onError={() => {
+            setLibraryOpen(false);
+            reportLoadFailure();
+          }}
+        >
+          <TripLibraryModal
+            isOpen
+            // During a preview none of the saved trips is on display.
+            library={isPreviewingShared ? { ...library, activeId: '' } : library}
+            onClose={() => setLibraryOpen(false)}
+            onSelectTrip={handleSelectTrip}
+            onCreateBlankTrip={() => handleCreateTrip('blank')}
+            onCreateFromTemplate={handleCreateTrip}
+            onDuplicateTrip={handleDuplicateTrip}
+            onDeleteTrip={handleDeleteTrip}
+          />
+        </LazyView>
+      )}
+
+      {printOpen && (
+        <LazyView
+          onError={() => {
+            setPrintOpen(false);
+            reportLoadFailure();
+          }}
+        >
+          <PrintSummaryModal isOpen trip={trip} onClose={() => setPrintOpen(false)} />
+        </LazyView>
+      )}
 
       {incomingTrip && (
-        <IncomingShareModal
-          sharedTrip={incomingTrip}
-          existingCount={(ownTrip ?? trip).items.length}
-          onSaveToBrowser={() => {
-            showSharedTrip(incomingTrip);
-            adoptSharedTrip(incomingTrip);
+        <LazyView
+          onError={() => {
+            // The link stays in the address bar, so reloading the page tries again.
+            setIncomingTrip(null);
+            reportLoadFailure();
           }}
-          onPreviewOnly={() => {
-            setOwnTrip(ownTrip ?? trip);
-            showSharedTrip(incomingTrip);
-          }}
-          onKeepMine={returnToOwnTrip}
-        />
+        >
+          <IncomingShareModal
+            sharedTrip={incomingTrip}
+            existingCount={activeEntry.trip.items.length}
+            onSaveToBrowser={() => {
+              showSharedTrip(incomingTrip);
+              saveSharedTrip(incomingTrip);
+            }}
+            onPreviewOnly={() => {
+              setPreviewTrip(incomingTrip);
+              showSharedTrip(incomingTrip);
+            }}
+            onKeepMine={returnToOwnTrip}
+          />
+        </LazyView>
       )}
     </div>
   );
+}
+
+/**
+ * Holds a part of the app that is still being downloaded. When that fails, for example because a new
+ * version was published in the meantime, only this part goes missing instead of the whole app.
+ */
+class LazyView extends Component<
+  { children: ReactNode; onError: () => void },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch() {
+    this.props.onError();
+  }
+
+  render() {
+    return this.state.failed ? null : <Suspense fallback={null}>{this.props.children}</Suspense>;
+  }
 }
 
 function PreviewBanner({

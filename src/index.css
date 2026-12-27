@@ -160,3 +160,64 @@
   color: #475569;
   font-size: 0.625rem;
 }
+
+/*
+ * Printing the trip booklet. These rules only apply while its preview is open, and leave nothing on
+ * paper but #trip-print-sheet: no maps, toolbars, panel or backdrop.
+ */
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm 12mm;
+  }
+
+  html:has(#trip-print-sheet),
+  body:has(#trip-print-sheet) {
+    width: auto;
+    height: auto;
+    overflow: visible;
+    background: #fff;
+  }
+
+  /* Everything that neither contains the booklet nor is part of it */
+  body:has(#trip-print-sheet) *:not(:has(#trip-print-sheet), #trip-print-sheet, #trip-print-sheet *) {
+    display: none !important;
+  }
+
+  /* What contains it must not clip it, or only the first page would be printed. */
+  body *:has(#trip-print-sheet) {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #fff !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+  }
+
+  dialog:has(#trip-print-sheet)::backdrop {
+    display: none;
+  }
+
+  #trip-print-sheet {
+    width: 100%;
+    max-width: none;
+    background: #fff;
+  }
+
+  /* Days, reservations and stops stay in one piece as long as they fit on a page. */
+  #trip-print-sheet :is(article, li, tr, section:not(:has(section))) {
+    break-inside: avoid;
+  }
+
+  #trip-print-sheet :is(h1, h2, h3, h4) {
+    break-after: avoid;
+  }
+}

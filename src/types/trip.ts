@@ -111,8 +111,25 @@ export interface TripData {
   dayThemes?: Record<number, string>;
   /** KRW per 100 JPY */
   exchangeRate: number;
+  /** Number of people sharing the budget, 1 to 20. Missing means 1. */
+  travelers?: number;
   items: ItineraryItem[];
   checklist: ChecklistItem[];
+}
+
+/** One trip in the library of this browser. */
+export interface SavedTripEntry {
+  id: string;
+  /** ISO timestamp */
+  updatedAt: string;
+  trip: TripData;
+}
+
+/** Every trip saved in this browser. There is always at least one. */
+export interface TripLibrary {
+  /** Id of the entry that is open in the planner. */
+  activeId: string;
+  entries: SavedTripEntry[];
 }
 
 export interface PresetLocation {
