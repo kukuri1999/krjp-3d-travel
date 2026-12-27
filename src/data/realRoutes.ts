@@ -1,5 +1,5 @@
 import { CatmullRomCurve3, Vector3 } from 'three';
-import type { TransportType } from '../types/trip';
+import type { Locale, TransportType } from '../types/trip';
 import {
   getTerrainElevationAt,
   inferRegionFromLatLng,
@@ -1338,16 +1338,30 @@ function withEndpoints(from: Vec3, between: Vec3[], to: Vec3): Vec3[] {
 /* Decorative lines                                                            */
 /* -------------------------------------------------------------------------- */
 
+export type CorridorKind = 'highway' | 'national' | 'rail' | 'local_rail';
+
 export interface DecorativeCorridor {
   id: string;
   name: string;
-  kind: 'rail' | 'highway';
+  kind: CorridorKind;
   /** Scene positions just above the terrain. */
   points: [number, number, number][];
   /** The whole corridor runs below the seabed. */
   isTunnel?: boolean;
   /** The whole corridor is a bridge over the sea. */
   isBridge?: boolean;
+}
+
+export interface RoadRailShield {
+  id: string;
+  kind: CorridorKind;
+  /** Short badge code, e.g. "1", "R57", "KTX", "E1", "AREX". */
+  code: string;
+  label: Record<Locale, string>;
+  lat: number;
+  lng: number;
+  /** 1 = visible at regional zoom, 2 = visible at metro/city zoom. */
+  tier: 1 | 2;
 }
 
 /** Longest step along the curve of a main line. */
@@ -1402,11 +1416,16 @@ function join(...lines: RouteNodeId[][]): RouteNodeId[] {
 }
 
 /**
- * The national road and high-speed rail network. Sea crossings are corridors of their own, starting
- * and ending exactly where the line on land stops, so each trunk stays unbroken.
+ * Four-tier national transport network:
+ * - 'highway': Expressways (고속도로 / 高速道路)
+ * - 'national': National highways & scenic routes (국도 / 国道)
+ * - 'rail': High-speed rail (KTX / 신칸센)
+ * - 'local_rail': Commuter metro, airport rail & conventional JR/Korail lines (전철 / 재래선)
  */
 export const DECORATIVE_CORRIDORS: DecorativeCorridor[] = [
-  // South Korea
+  // =========================================================================
+  // South Korea — Expressways ('highway')
+  // =========================================================================
   decorative('kr-icn-exp', '인천국제공항고속도로', 'highway', [
     'seoul', 'mapo', 'banghwa_bridge', 'gimpo', 'incheon_expressway', 'cheongna',
   ]),
@@ -1418,21 +1437,10 @@ export const DECORATIVE_CORRIDORS: DecorativeCorridor[] = [
   decorative('kr-icn-exp-yeongjong', '인천국제공항고속도로 (영종도)', 'highway', [
     'yeongjong_bridge_west', 'yeongjong_jct', 'icn_t1',
   ]),
-  decorative('kr-gyeongbu-ktx', '경부선 KTX', 'rail', GYEONGBU_KTX),
   decorative('kr-gyeongbu-hwy', '경부고속도로', 'highway', GYEONGBU_EXPRESSWAY),
-  decorative(
-    'kr-honam-ktx', '호남선 KTX', 'rail',
-    join(HONAM_LINE_NORTH, HONAM_LINE_MIDDLE, HONAM_LINE_SOUTH),
-  ),
-  decorative('kr-jeolla-ktx', '전라선 KTX', 'rail', JEOLLA_KTX),
-  decorative('kr-gangneung-ktx', '강릉선 KTX', 'rail', GANGNEUNG_KTX),
   decorative(
     'kr-yeongdong-hwy', '영동고속도로', 'highway',
     join(YEONGDONG_EXPRESSWAY, [...DONGHAE_NORTH].reverse()),
-  ),
-  decorative(
-    'kr-donghae-hwy', '동해고속도로 · 국도 7호선', 'highway',
-    join(DONGHAE_NORTH, DONGHAE_SOUTH),
   ),
   decorative('kr-namhae-hwy', '남해고속도로', 'highway', NAMHAE_EXPRESSWAY),
   decorative('kr-namhae-yeosu-hwy', '여수 · 순천 자동차전용도로', 'highway', [
@@ -1451,30 +1459,96 @@ export const DECORATIVE_CORRIDORS: DecorativeCorridor[] = [
   decorative('kr-jungang-hwy', '중앙고속도로', 'highway', [
     'wonju', 'jecheon', 'yeongju', 'andong', 'daegu',
   ]),
-  decorative('kr-jeju-ring', '제주 일주도로', 'highway', JEJU_RING),
 
-  // Kyushu
+  // =========================================================================
+  // South Korea — National Highways ('national')
+  // =========================================================================
+  decorative(
+    'kr-route-7-donghae', '국도 7호선 (동해안 국도)', 'national',
+    join(DONGHAE_NORTH, DONGHAE_SOUTH),
+  ),
+  decorative('kr-route-1-west', '국도 1호선 (목포·광주·전주·대전·수원)', 'national', [
+    'mokpo', 'naju', 'gwangju', 'jeongeup', 'jeonju', 'nonsan', 'daejeon', 'cheonan', 'suwon', 'seoul',
+  ]),
+  decorative('kr-route-19-jirisan', '국도 19호선 (남원·순천·하동)', 'national', [
+    'jeonju', 'namwon', 'suncheon', 'hadong', 'jinju',
+  ]),
+  decorative('kr-route-44-seorak', '국도 44·46호선 (양평·인제·설악산)', 'national', [
+    'seoul', 'yangpyeong', 'inje', 'seoraksan', 'sokcho',
+  ]),
+  decorative('kr-jeju-ring-1132', '지방도 1132 제주 일주도로', 'national', JEJU_RING),
+  decorative('kr-jeju-1100', '1100도로 (한라산 어리목 횡단)', 'national', [
+    'cju_airport', 'eorimok', 'jungmun',
+  ]),
+  decorative('kr-jeju-516', '5·16도로 (성판악 횡단)', 'national', [
+    'jeju_city', 'seongpanak', 'seogwipo',
+  ]),
+
+  // =========================================================================
+  // South Korea — High-Speed Rail ('rail': KTX) & Local Rail / Metro ('local_rail')
+  // =========================================================================
+  decorative('kr-gyeongbu-ktx', '경부선 KTX', 'rail', GYEONGBU_KTX),
+  decorative(
+    'kr-honam-ktx', '호남선 KTX', 'rail',
+    join(HONAM_LINE_NORTH, HONAM_LINE_MIDDLE, HONAM_LINE_SOUTH),
+  ),
+  decorative('kr-jeolla-ktx', '전라선 KTX', 'rail', JEOLLA_KTX),
+  decorative('kr-gangneung-ktx', '강릉선 KTX', 'rail', GANGNEUNG_KTX),
+  decorative('kr-arex-rail', '인천공항철도 (AREX)', 'local_rail', [
+    'icn_t1', 'yeongjong_jct', 'yeongjong_bridge_west', 'yeongjong_bridge', 'cheongna', 'gmp', 'hongdae', 'seoul_station',
+  ]),
+  decorative('kr-seoul-metro', '수도권 전철 (서울역·명동·강남·수원)', 'local_rail', [
+    'hongdae', 'seoul_station', 'myeongdong', 'gangnam', 'suwon',
+  ]),
+  decorative('kr-busan-metro', '부산 도시철도 (김해공항·부산역·광안리·해운대)', 'local_rail', [
+    'pus_airport', 'busan_station', 'gwangalli', 'haeundae',
+  ]),
+  decorative('kr-donghae-local-rail', '동해선 · 중앙선 일반철도', 'local_rail', [
+    'busan_station', 'ulsan_station', 'gyeongju_city', 'pohang',
+  ]),
+  decorative('kr-jungang-local-rail', '중앙선 KTX-이음 (청량리·원주·안동)', 'local_rail', [
+    'seoul', 'yangpyeong', 'wonju', 'jecheon', 'yeongju', 'andong', 'gyeongju_city',
+  ]),
+
+  // =========================================================================
+  // Kyushu — Expressways, National Highways, Shinkansen & JR Conventional Rail
+  // =========================================================================
   decorative(
     'jp-kyushu-shinkansen', '규슈 신칸센', 'rail',
     join(KYUSHU_SHINKANSEN_NORTH, KYUSHU_SHINKANSEN_SOUTH),
   ),
   decorative(
-    'jp-nagasaki-line', '니시큐슈 신칸센 · 나가사키 본선', 'rail',
-    join(NAGASAKI_LINE, NISHI_KYUSHU_SHINKANSEN),
+    'jp-nagasaki-shinkansen', '니시큐슈 신칸센', 'rail',
+    NISHI_KYUSHU_SHINKANSEN,
   ),
+  decorative('jp-nagasaki-conventional', 'JR 나가사키 본선', 'local_rail', NAGASAKI_LINE),
   decorative(
-    'jp-nippo-east-kyushu', 'JR 닛포 본선 (소닉 · 니치린)', 'rail',
+    'jp-nippo-east-kyushu', 'JR 닛포 본선 (소닉 · 니치린)', 'local_rail',
     join(NIPPO_LINE_NORTH, BEPPU_BAY_LINE, NIPPO_LINE_SOUTH),
   ),
+  decorative('jp-hohi-line', 'JR 호히 본선 (구마모토·아소·오이타)', 'local_rail', [
+    'kumamoto_station', 'higo_ozu', 'tateno', 'akamizu', 'aso_station', ...HOHI_LINE_EAST.slice(1),
+  ]),
+  decorative('jp-kyudai-yufuin', 'JR 큐다이 본선 (유후인노모리)', 'local_rail', KYUDAI_LINE),
+  decorative('jp-fukuoka-subway', '후쿠오카 지하철 공항선 · 니시테쓰', 'local_rail', [
+    'fuk_airport', 'higashi_hie', 'hakata', 'tenjin', 'ohori_park', 'momochi',
+  ]),
+  decorative('jp-dazaifu-rail', '니시테쓰 다자이후선', 'local_rail', [
+    'tenjin', 'ohashi', 'futsukaichi', 'dazaifu',
+  ]),
   decorative(
-    'jp-hohi-yamanami', '국도 57호선 · 야마나미 하이웨이', 'highway',
+    'jp-hohi-yamanami', '국도 57호선 · 야마나미 하이웨이', 'national',
     join(
       ['kumamoto_station', 'karashimacho', 'shimotori', 'suizenji'],
       ROUTE_57, YAMANAMI_HIGHWAY, BEPPU_BAY_LINE,
     ),
   ),
-  decorative('jp-oita-hita-hwy', '오이타 자동차도 (유후인 · 히타 · 구루메)', 'highway', KYUDAI_LINE),
-  decorative('jp-hohi-line', 'JR 호히 본선', 'rail', HOHI_LINE_EAST),
+  decorative('jp-kyushu-west-r202', '국도 202·207호선 (이토시마·가라쓰·사세보·나가사키)', 'national', [
+    'tenjin', 'itoshima', 'chikuzen_fukae', 'hamasaki', 'karatsu', 'sasebo', 'nagasaki',
+  ]),
+  decorative('jp-kyushu-east-r10', '국도 10호선 (동규슈 해안 국도)', 'national', [
+    'oita', 'usuki', 'tsukumi', 'saiki', 'nobeoka', 'hyuga', 'miyazaki', 'miyakonojo', 'kagoshima_chuo',
+  ]),
   decorative(
     'jp-kyushu-hwy', '규슈 자동차도 (고쿠라 · 후쿠오카 · 구마모토 · 가고시마)', 'highway',
     join(
@@ -1486,7 +1560,9 @@ export const DECORATIVE_CORRIDORS: DecorativeCorridor[] = [
     ),
   ),
 
-  // Sanyo and Tokaido Shinkansen
+  // =========================================================================
+  // Sanyo & Tokaido Shinkansen ('rail') + Expressways ('highway')
+  // =========================================================================
   decorative(
     'jp-sanyo-shinkansen-kyushu', '산요 신칸센 (하카타 · 고쿠라)', 'rail',
     SANYO_SHINKANSEN_KYUSHU,
@@ -1500,8 +1576,6 @@ export const DECORATIVE_CORRIDORS: DecorativeCorridor[] = [
     'jp-sanyo-tokaido-shinkansen', '산요 · 도카이도 신칸센', 'rail',
     join(SANYO_SHINKANSEN, TOKAIDO_SHINKANSEN),
   ),
-
-  // Sanyo, Meishin, Tomei and Higashi-Kanto Expressways, with their airport links
   decorative('jp-kanmon-approach', '규슈 자동차도 (고쿠라 · 모지)', 'highway', KANMON_APPROACH),
   decorative(
     'jp-kanmon-bridge', '간몬교', 'highway',
@@ -1534,11 +1608,59 @@ export const DECORATIVE_CORRIDORS: DecorativeCorridor[] = [
   decorative('jp-chuo-fuji-hwy', '주오 자동차도 · 후지산', 'highway', [
     'tokyo', 'shinjuku', 'hachioji', 'otsuki', 'fujiyoshida', 'gotemba',
   ]),
-  decorative('jp-hakone-road', '하코네 신도로', 'highway', [
+
+  // =========================================================================
+  // Western Honshu, Kansai, Chubu & Kanto — National Highways & Local Rail
+  // =========================================================================
+  decorative('jp-sanin-route-9', '국도 9호선 (산인 해안 · 마쓰에 · 돗토리 · 교토)', 'national', [
+    'shimonoseki', 'hagi', 'masuda', 'hamada', 'izumo', 'matsue', 'yonago', 'tottori', 'toyooka', 'fukuchiyama', 'kyoto',
+  ]),
+  decorative('jp-kii-route-42', '국도 42호선 (와카야마 · 시라하마 · 이세)', 'national', [
+    'rinku_town', 'wakayama', 'shirahama',
+  ]),
+  decorative('jp-ise-route-23', '국도 23·25호선 (나라 · 이세 · 나고야)', 'national', [
+    'nara', 'iga', 'kameyama', 'tsu', 'matsusaka', 'ise',
+  ]),
+  decorative('jp-hakone-road', '국도 1호선 · 하코네 신도로', 'national', [
     'odawara', 'hakone_yumoto', 'hakone', 'gotemba',
   ]),
+  decorative('jp-chuo-local-rail', 'JR 주오 본선 (나고야 · 마쓰모토 · 고후 · 신주쿠)', 'local_rail', [
+    'nagoya', 'nakatsugawa', 'shiojiri', 'matsumoto', 'nagano',
+  ]),
+  decorative('jp-chuo-east-rail', 'JR 주오선 특급 (마쓰모토 · 고후 · 신주쿠)', 'local_rail', [
+    'shiojiri', 'kofu', 'otsuki', 'hachioji', 'shinjuku',
+  ]),
+  decorative('jp-kansai-airport-rail', 'JR 하루카 · 난카이 라피트 (간사이공항·난바·우메다)', 'local_rail', [
+    'kix_airport', 'rinku_town', 'tennoji', 'namba', 'umeda', 'shin_osaka',
+  ]),
+  decorative('jp-kansai-commuter-rail', 'JR 간사이선 · 한큐/게이한 (고베·오사카·교토·나라)', 'local_rail', [
+    'kobe_harborland', 'sannomiya', 'nishinomiya', 'umeda', 'kyoto', 'fushimi_inari', 'uji', 'nara',
+  ]),
+  decorative('jp-osaka-usj-rail', 'JR 오사카 환상선 · 유메사키선', 'local_rail', [
+    'namba', 'nishikujo', 'usj',
+  ]),
+  decorative('jp-tokyo-yamanote-metro', '도쿄 전철 (야마노테·주오·아사쿠사)', 'local_rail', [
+    'shinagawa', 'shibuya', 'shinjuku', 'tokyo', 'ueno', 'asakusa', 'skytree',
+  ]),
+  decorative('jp-tokyo-narita-rail', '나리타 익스프레스 · 게이세이 스카이라이너', 'local_rail', [
+    'tokyo', 'funabashi', 'chiba', 'nrt_airport',
+  ]),
+  decorative('jp-keisei-skyliner', '게이세이 스카이라이너 (우에노·나리타)', 'local_rail', [
+    'ueno', 'shin_kamagaya', 'inba', 'nrt_airport',
+  ]),
+  decorative('jp-tokyo-kamakura-rail', 'JR 도카이도선 · 요코스카선 (요코하마·가마쿠라·오다와라)', 'local_rail', [
+    'shinagawa', 'yokohama', 'ofuna', 'kamakura',
+  ]),
+  decorative('jp-tokaido-shonan-rail', 'JR 쇼난 신주쿠 · 도카이도선', 'local_rail', [
+    'ofuna', 'hiratsuka', 'odawara',
+  ]),
+  decorative('jp-tokyo-bay-rail', 'JR 게이요선 · 하네다 모노레일', 'local_rail', [
+    'hnd_airport', 'shinagawa', 'tokyo', 'tokyo_disney', 'funabashi',
+  ]),
 
+  // =========================================================================
   // Shikoku, joined to Honshu on both sides
+  // =========================================================================
   decorative('jp-seto-approach', '세토 주오 자동차도', 'highway', SETO_APPROACH),
   decorative(
     'jp-seto-ohashi', '세토대교', 'highway',
@@ -1560,18 +1682,25 @@ export const DECORATIVE_CORRIDORS: DecorativeCorridor[] = [
   ),
   decorative('jp-kobe-awaji-hwy', '고베 · 아와지 연결도로', 'highway', KOBE_AWAJI_LINK),
 
-  // Hokuriku and Chubu
+  // =========================================================================
+  // Hokuriku & Chubu
+  // =========================================================================
   decorative(
-    'jp-hokuriku-chubu', '호쿠리쿠 신칸센 · 고세이선', 'rail',
-    ['tokyo', ...HOKURIKU_SHINKANSEN, ...KOSEI_LINE.slice(1), 'kyoto'],
+    'jp-hokuriku-shinkansen', '호쿠리쿠 신칸센', 'rail',
+    ['tokyo', ...HOKURIKU_SHINKANSEN],
   ),
-  decorative('jp-takayama-hwy', '도카이호쿠리쿠 자동차도 · 국도 41호선', 'highway', TAKAYAMA_HIGHWAY),
-  decorative('jp-shirakawago-hwy', '시라카와고 · 가나자와 고속도로', 'highway', SHIRAKAWAGO_HIGHWAY),
+  decorative('jp-kosei-thunderbird', 'JR 고세이선 (선더버드 · 쓰루가·교토)', 'local_rail', [
+    ...KOSEI_LINE, 'kyoto',
+  ]),
+  decorative('jp-takayama-national', '국도 41호선 · JR 다카야마 본선', 'national', TAKAYAMA_HIGHWAY),
+  decorative('jp-shirakawago-hwy', '도카이호쿠리쿠 자동차도 (시라카와고·가나자와)', 'highway', SHIRAKAWAGO_HIGHWAY),
   decorative('jp-joetsu-shinkansen', '조에쓰 신칸센', 'rail', [
     'takasaki', 'echigo_yuzawa', 'nagaoka', 'niigata',
   ]),
 
-  // Tohoku and Hokkaido
+  // =========================================================================
+  // Tohoku & Hokkaido
+  // =========================================================================
   decorative(
     'jp-tohoku-hokkaido-shinkansen', '도호쿠 신칸센', 'rail',
     join(TOHOKU_SHINKANSEN, TOHOKU_SHINKANSEN_NORTH, SEIKAN_APPROACH),
@@ -1580,27 +1709,101 @@ export const DECORATIVE_CORRIDORS: DecorativeCorridor[] = [
     'jp-tohoku-exp', '도호쿠 자동차도 (도쿄 · 센다이 · 모리오카 · 아오모리)', 'highway',
     join(TOHOKU_SHINKANSEN, TOHOKU_SHINKANSEN_NORTH),
   ),
+  decorative('jp-joban-local-rail', 'JR 조반선 · 국도 6호선 (미토 · 이와키 · 센다이)', 'local_rail', [
+    'ueno', 'mito', 'iwaki', 'sendai',
+  ]),
+  decorative('jp-nikko-local-rail', 'JR·도부 닛코선', 'local_rail', [
+    'utsunomiya', 'nikko',
+  ]),
+  decorative('jp-uetsu-national', '국도 7·47호선 (야마가타 · 아키타 · 히로사키)', 'national', [
+    'fukushima', 'yamagata', 'akita', 'hirosaki', 'shin_aomori',
+  ]),
   decorative(
     'jp-seikan-tunnel', '세이칸 해저터널', 'rail',
     SEIKAN_TUNNEL,
     { isTunnel: true },
   ),
   decorative(
-    'jp-hokkaido-shinkansen', '홋카이도 신칸센 · 특급 호쿠토', 'rail',
-    join(HOKKAIDO_SHINKANSEN, HOKUTO_LINE),
+    'jp-hokkaido-shinkansen', '홋카이도 신칸센', 'rail',
+    HOKKAIDO_SHINKANSEN,
   ),
-  decorative('jp-hakodate-line', '하코다테 라이너', 'rail', HAKODATE_BRANCH),
-  decorative(
-    'jp-hokkaido-central', '도오 자동차도 · 후라노 국도', 'highway',
-    join(DOO_EXPRESSWAY, FURANO_LINE),
-  ),
+  decorative('jp-hokuto-local-rail', 'JR 특급 호쿠토 · 치토세선 (하코다테·도야·삿포로)', 'local_rail', HOKUTO_LINE),
+  decorative('jp-hakodate-line', 'JR 하코다테 라이너 · 오타루 쾌속', 'local_rail', [
+    ...HAKODATE_BRANCH, 'mount_hakodate',
+  ]),
+  decorative('jp-sapporo-otaru-rail', 'JR 쾌속 에어포트 (신치토세·삿포로·오타루)', 'local_rail', [
+    'cts_airport', 'sapporo', 'zenibako', 'otaru',
+  ]),
+  decorative('jp-hokkaido-doo-hwy', '도오 자동차도', 'highway', DOO_EXPRESSWAY),
   decorative('jp-hokkaido-doto-hwy', '도토 자동차도', 'highway', DOTO_EXPRESSWAY),
+  decorative('jp-hokkaido-furano-r237', '국도 237호선 (아사히카와 · 비에이 · 후라노)', 'national', [
+    'asahikawa', 'biei', 'blue_pond', 'furano',
+  ]),
+  decorative('jp-hokkaido-north-r40', '국도 40·39호선 (와카나이 · 아바시리)', 'national', [
+    'asahikawa', 'nayoro', 'wakkanai',
+  ]),
+  decorative('jp-hokkaido-east-r39', '국도 39호선 (아사히카와 · 기타미 · 아바시리)', 'national', [
+    'asahikawa', 'kitami', 'abashiri',
+  ]),
 
-  // Okinawa
+  // =========================================================================
+  // Okinawa — Expressway, Route 58 National Highway & Yui Rail
+  // =========================================================================
+  decorative('jp-okinawa-exp', '오키나와 자동차도 (E58)', 'highway', [
+    'urasoe', 'okinawa_minami', 'ishikawa', 'ginoza', 'kyoda', 'nago',
+  ]),
   decorative(
-    'jp-okinawa-exp', '오키나와 국도 58호선', 'highway',
+    'jp-okinawa-route-58', '국도 58호선 (오키나와 서해안 국도)', 'national',
     ['oka_airport', 'kokusai_dori', ...OKINAWA_WEST_COAST],
   ),
+  decorative('jp-okinawa-yuirail', '오키나와 유이레일 (모노레일)', 'local_rail', [
+    'oka_airport', 'kokusai_dori', 'urasoe',
+  ]),
+];
+
+/** Authentic road shields & rail line badges shown on the 3D diorama at regional/city zoom. */
+export const ROAD_RAIL_SHIELDS: RoadRailShield[] = [
+  // South Korea Expressways & National Highways
+  { id: 'sh-kr-1', kind: 'highway', code: '1', label: { ko: '경부고속', en: 'Expwy 1', ja: '京釜高速' }, lat: 36.52, lng: 127.68, tier: 1 },
+  { id: 'sh-kr-50', kind: 'highway', code: '50', label: { ko: '영동고속', en: 'Expwy 50', ja: '嶺東高速' }, lat: 37.48, lng: 128.08, tier: 1 },
+  { id: 'sh-kr-15', kind: 'highway', code: '15', label: { ko: '서해안', en: 'Expwy 15', ja: '西海岸高速' }, lat: 36.48, lng: 126.55, tier: 1 },
+  { id: 'sh-kr-10', kind: 'highway', code: '10', label: { ko: '남해고속', en: 'Expwy 10', ja: '南海高速' }, lat: 35.12, lng: 128.18, tier: 1 },
+  { id: 'sh-kr-r7', kind: 'national', code: '국7', label: { ko: '국도 7호선', en: 'Natl Rte 7', ja: '国道7号' }, lat: 36.82, lng: 129.42, tier: 1 },
+  { id: 'sh-kr-r1', kind: 'national', code: '국1', label: { ko: '국도 1호선', en: 'Natl Rte 1', ja: '国道1号' }, lat: 35.42, lng: 126.78, tier: 2 },
+  { id: 'sh-kr-1132', kind: 'national', code: '1132', label: { ko: '제주 일주도로', en: 'Jeju Ring 1132', ja: '済州一周道路' }, lat: 33.24, lng: 126.56, tier: 2 },
+  // South Korea Rail & Metro
+  { id: 'sh-kr-ktx', kind: 'rail', code: 'KTX', label: { ko: '경부 KTX', en: 'Gyeongbu KTX', ja: '京釜KTX' }, lat: 36.02, lng: 128.42, tier: 1 },
+  { id: 'sh-kr-ktx-h', kind: 'rail', code: 'KTX', label: { ko: '호남 KTX', en: 'Honam KTX', ja: '湖南KTX' }, lat: 35.72, lng: 127.04, tier: 2 },
+  { id: 'sh-kr-arex', kind: 'local_rail', code: 'AREX', label: { ko: '공항철도', en: 'AREX Rail', ja: '空港鉄道' }, lat: 37.54, lng: 126.64, tier: 2 },
+  { id: 'sh-kr-seoul-m', kind: 'local_rail', code: 'M', label: { ko: '수도권 전철', en: 'Seoul Metro', ja: 'ソウル地下鉄' }, lat: 37.45, lng: 127.04, tier: 2 },
+  { id: 'sh-kr-busan-m', kind: 'local_rail', code: 'M', label: { ko: '부산 도시철도', en: 'Busan Metro', ja: '釜山地下鉄' }, lat: 35.15, lng: 129.08, tier: 2 },
+
+  // Japan Expressways
+  { id: 'sh-jp-e1', kind: 'highway', code: 'E1', label: { ko: '도메이 고속', en: 'Tomei E1', ja: '東名高速' }, lat: 34.86, lng: 137.92, tier: 1 },
+  { id: 'sh-jp-e2', kind: 'highway', code: 'E2', label: { ko: '산요 고속', en: 'Sanyo E2', ja: '山陽高速' }, lat: 34.55, lng: 133.48, tier: 1 },
+  { id: 'sh-jp-e3', kind: 'highway', code: 'E3', label: { ko: '규슈 고속', en: 'Kyushu E3', ja: '九州道' }, lat: 32.35, lng: 130.68, tier: 1 },
+  { id: 'sh-jp-e4', kind: 'highway', code: 'E4', label: { ko: '도호쿠 고속', en: 'Tohoku E4', ja: '東北道' }, lat: 39.15, lng: 141.15, tier: 1 },
+  { id: 'sh-jp-e5', kind: 'highway', code: 'E5', label: { ko: '도오 고속', en: 'Do-O E5', ja: '道央道' }, lat: 43.38, lng: 141.86, tier: 1 },
+  // Japan National Highways
+  { id: 'sh-jp-r57', kind: 'national', code: 'R57', label: { ko: '야마나미·국57', en: 'Yamanami R57', ja: '国道57号' }, lat: 33.04, lng: 131.22, tier: 2 },
+  { id: 'sh-jp-r9', kind: 'national', code: 'R9', label: { ko: '산인 국도 9호', en: 'Sanin Rte 9', ja: '国道9号' }, lat: 35.48, lng: 133.78, tier: 1 },
+  { id: 'sh-jp-r41', kind: 'national', code: 'R41', label: { ko: '다카야마 국41', en: 'Takayama R41', ja: '国道41号' }, lat: 35.95, lng: 137.24, tier: 2 },
+  { id: 'sh-jp-r10', kind: 'national', code: 'R10', label: { ko: '동규슈 국10', en: 'Kyushu R10', ja: '国道10号' }, lat: 32.55, lng: 131.65, tier: 2 },
+  { id: 'sh-jp-r237', kind: 'national', code: 'R237', label: { ko: '비에이 국237', en: 'Furano R237', ja: '国道237号' }, lat: 43.54, lng: 142.48, tier: 2 },
+  { id: 'sh-jp-r58', kind: 'national', code: 'R58', label: { ko: '오키나와 국58', en: 'Okinawa R58', ja: '国道58号' }, lat: 26.46, lng: 127.84, tier: 2 },
+  // Japan Shinkansen
+  { id: 'sh-jp-tokaido', kind: 'rail', code: '🚅', label: { ko: '도카이도 신칸센', en: 'Tokaido Shinkansen', ja: '東海道新幹線' }, lat: 35.06, lng: 138.45, tier: 1 },
+  { id: 'sh-jp-sanyo', kind: 'rail', code: '🚅', label: { ko: '산요 신칸센', en: 'Sanyo Shinkansen', ja: '山陽新幹線' }, lat: 34.42, lng: 132.88, tier: 1 },
+  { id: 'sh-jp-kyushu', kind: 'rail', code: '🚅', label: { ko: '규슈 신칸센', en: 'Kyushu Shinkansen', ja: '九州新幹線' }, lat: 33.16, lng: 130.52, tier: 2 },
+  { id: 'sh-jp-hokuriku', kind: 'rail', code: '🚅', label: { ko: '호쿠리쿠 신칸센', en: 'Hokuriku Shinkansen', ja: '北陸新幹線' }, lat: 36.82, lng: 137.65, tier: 1 },
+  { id: 'sh-jp-tohoku', kind: 'rail', code: '🚅', label: { ko: '도호쿠 신칸센', en: 'Tohoku Shinkansen', ja: '東北新幹線' }, lat: 37.65, lng: 140.48, tier: 1 },
+  // Japan Local Rail & Metro
+  { id: 'sh-jp-nex', kind: 'local_rail', code: 'JR', label: { ko: '도쿄전철·N\'EX', en: 'Tokyo Rail · N\'EX', ja: '東京電車・N\'EX' }, lat: 35.72, lng: 140.08, tier: 2 },
+  { id: 'sh-jp-haruka', kind: 'local_rail', code: 'JR', label: { ko: '하루카·간사이선', en: 'Haruka · Kansai Rail', ja: 'はるか・関西線' }, lat: 34.56, lng: 135.42, tier: 2 },
+  { id: 'sh-jp-yufuin', kind: 'local_rail', code: 'JR', label: { ko: '유후인노모리', en: 'Yufuin no Mori', ja: 'ゆふいんの森' }, lat: 33.30, lng: 131.02, tier: 2 },
+  { id: 'sh-jp-nippo', kind: 'local_rail', code: 'JR', label: { ko: 'JR 닛포선', en: 'JR Nippo Line', ja: 'JR日豊本線' }, lat: 33.55, lng: 131.26, tier: 2 },
+  { id: 'sh-jp-sap-air', kind: 'local_rail', code: 'JR', label: { ko: '쾌속 에어포트', en: 'Rapid Airport', ja: '快速エアポート' }, lat: 42.92, lng: 141.52, tier: 2 },
+  { id: 'sh-jp-yuirail', kind: 'local_rail', code: '🚝', label: { ko: '유이레일', en: 'Yui Rail', ja: 'ゆいレール' }, lat: 26.22, lng: 127.69, tier: 2 },
 ];
 
 /* -------------------------------------------------------------------------- */

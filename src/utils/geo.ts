@@ -58,17 +58,40 @@ function dome(lat: number, lng: number, radius: number, height: number): Mountai
 }
 
 const MOUNTAIN_DOMES: MountainDome[] = [
+  // Kyushu
   dome(32.8842, 131.084, 1.35, 0.68), // Mt. Aso caldera
   dome(33.245, 131.34, 0.95, 0.42), // Kuju / Yufu
   dome(33.285, 131.43, 0.95, 0.42), // Tsurumidake
   dome(31.59, 130.66, 1.1, 0.48), // Kirishima / Sakurajima
+  dome(32.76, 130.29, 0.62, 0.34), // Mt. Unzen, Shimabara
+  // South Korea
   dome(33.3617, 126.5292, 1.1, 0.52), // Hallasan, Jeju
   dome(35.337, 127.731, 1.3, 0.44), // Jirisan
-  dome(37.1, 128.4, 1.6, 0.38), // Baekdudaegan
+  dome(35.86, 127.75, 0.95, 0.34), // Deogyusan
+  dome(35.13, 126.99, 0.65, 0.26), // Mudeungsan
+  dome(36.02, 128.70, 0.72, 0.26), // Palgongsan
+  dome(37.1, 128.4, 1.6, 0.38), // Baekdudaegan / Sobaeksan
+  dome(37.1, 128.92, 1.05, 0.36), // Taebaeksan
   dome(38.119, 128.465, 1.2, 0.48), // Seoraksan
+  dome(37.68, 126.98, 0.42, 0.2), // Bukhansan, north of Seoul
+  // Western Honshu, Shikoku & Kii
+  dome(35.37, 133.54, 1.1, 0.44), // Mt. Daisen, Chugoku
+  dome(33.77, 133.12, 1.15, 0.46), // Mt. Ishizuchi, Shikoku
+  dome(34.22, 135.94, 1.15, 0.42), // Kii Mountains / Mt. Omine
+  // Central Honshu & Kanto
   dome(35.3606, 138.7274, 1.6, 1.35), // Mt. Fuji
+  dome(35.23, 139.02, 0.62, 0.32), // Mt. Hakone
   dome(36.289, 137.648, 1.8, 0.72), // Hotaka, Japanese Alps
+  // Tohoku
+  dome(37.60, 140.07, 1.05, 0.42), // Mt. Bandai / Aizu
+  dome(38.14, 140.44, 1.15, 0.46), // Mt. Zao
+  dome(39.85, 141.00, 1.15, 0.48), // Mt. Iwate
+  dome(40.66, 140.88, 0.95, 0.38), // Hakkoda Mountains
+  // Hokkaido
+  dome(42.83, 140.81, 0.95, 0.56), // Mt. Yotei ("Ezo Fuji")
   dome(43.663, 142.854, 2, 0.7), // Daisetsuzan, Hokkaido
+  dome(42.65, 142.85, 1.15, 0.42), // Hidaka Mountains
+  dome(43.45, 144.01, 1.05, 0.38), // Akan volcanic range
 ];
 
 /** Footprint radius measured in Gaussian standard deviations. */

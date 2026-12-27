@@ -24,7 +24,8 @@ import type {
 } from '../../utils/weather';
 import { Atmosphere } from './Atmosphere';
 import { CameraRig } from './CameraRig';
-import { DioramaWorld } from './DioramaWorld';
+import { DEFAULT_ROAD_LAYERS, DioramaWorld } from './DioramaWorld';
+import type { RoadLayerVisibility } from './DioramaWorld';
 import { Landmarks } from './Landmarks';
 import { RouteNetwork } from './RouteNetwork';
 import { TourVehicle } from './TourVehicle';
@@ -35,6 +36,8 @@ export interface KyushuSceneProps {
   locale: Locale;
   /** Names of countries, islands and cities on the map. On by default. */
   showLabels?: boolean;
+  /** Visibility of expressways, national highways, high-speed rail and local rail. */
+  roadLayers?: RoadLayerVisibility;
   selectedDay: DayNumber | 'all';
   selectedItemId: string | null;
   timeOfDay: TimeOfDay;
@@ -217,6 +220,7 @@ interface StaticWorldProps {
   activeWeather: WeatherCondition | null;
   locale: Locale;
   showLabels: boolean;
+  roadLayers: RoadLayerVisibility;
   hotelItems: ItineraryItem[];
   pickMode: boolean;
   onPickLocation: KyushuSceneProps['onPickLocation'];
@@ -228,6 +232,7 @@ const StaticWorld = memo(function StaticWorld({
   activeWeather,
   locale,
   showLabels,
+  roadLayers,
   hotelItems,
   pickMode,
   onPickLocation,
@@ -240,6 +245,7 @@ const StaticWorld = memo(function StaticWorld({
         activeWeather={activeWeather}
         locale={locale}
         showLabels={showLabels}
+        roadLayers={roadLayers}
         pickMode={pickMode}
         onPickLocation={onPickLocation}
       />
@@ -252,6 +258,7 @@ export function KyushuScene({
   items,
   locale,
   showLabels = true,
+  roadLayers = DEFAULT_ROAD_LAYERS,
   selectedDay,
   selectedItemId,
   timeOfDay,
@@ -308,6 +315,7 @@ export function KyushuScene({
             activeWeather={activeWeather}
             locale={locale}
             showLabels={showLabels}
+            roadLayers={roadLayers}
             hotelItems={hotelItems}
             pickMode={pickMode}
             onPickLocation={handlePickLocation}

@@ -141,6 +141,13 @@ const KO = {
   'toolbar.more': '더 보기',
   'toolbar.weather': '날씨',
 
+  // 3D Map Legend (4-tier roads & railways)
+  'legend.title': '도로 · 철도 표기',
+  'legend.highway': '고속도로',
+  'legend.national': '주요 국도',
+  'legend.rail': 'KTX · 신칸센',
+  'legend.localRail': '전철 · 재래선',
+
   // Hourly weather
   'weather.title': '1시간 단위 날씨 · 3D 기상 효과',
   'weather.modeOff': '끄기',
@@ -743,6 +750,13 @@ const JA: Record<TranslationKey, string> = {
   'toolbar.closePanel': 'スケジュールパネルを閉じる',
   'toolbar.more': 'もっと見る',
   'toolbar.weather': '天気',
+
+  // 3D Map Legend (4-tier roads & railways)
+  'legend.title': '道路・鉄道凡例',
+  'legend.highway': '高速道路',
+  'legend.national': '主要国道',
+  'legend.rail': '新幹線・KTX',
+  'legend.localRail': '電車・在来線',
 
   // Hourly weather
   'weather.title': '1時間ごとの天気・3D気象',
@@ -1348,6 +1362,13 @@ const EN: Record<TranslationKey, string> = {
   'toolbar.closePanel': 'Collapse itinerary panel',
   'toolbar.more': 'More',
   'toolbar.weather': 'Weather',
+
+  // 3D Map Legend (4-tier roads & railways)
+  'legend.title': 'Roads & Rail',
+  'legend.highway': 'Expressway',
+  'legend.national': 'National Hwy',
+  'legend.rail': 'KTX · Shinkansen',
+  'legend.localRail': 'Metro · Local Rail',
 
   // Hourly weather
   'weather.title': 'Hourly Weather · 3D Weather FX',

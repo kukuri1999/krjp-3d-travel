@@ -6,8 +6,10 @@ import { GEO_POLYGONS } from '../../data/geoPolygons';
 import { inferRegionFromCoords } from '../../data/presets';
 import {
   DECORATIVE_CORRIDORS,
+  ROAD_RAIL_SHIELDS,
   ROUTE_NODES,
   buildRealRouteWaypoints,
+  type CorridorKind,
   type RouteNodeId,
 } from '../../data/realRoutes';
 import { translate, type TranslationKey } from '../../i18n/translations';
@@ -48,14 +50,25 @@ import {
   type Part,
 } from './Landmarks';
 
+export type RoadLayerVisibility = Record<CorridorKind, boolean>;
+
+export const DEFAULT_ROAD_LAYERS: RoadLayerVisibility = {
+  highway: true,
+  national: true,
+  rail: true,
+  local_rail: true,
+};
+
 export interface DioramaWorldProps {
   timeOfDay: TimeOfDay;
   /** Weather that tints the sea, rivers, roads and storm lighting. */
   activeWeather?: WeatherCondition | null;
   /** Language of the region names on the map. */
   locale: Locale;
-  /** Names of countries, islands and cities. On by default. */
+  /** Names of countries, islands, cities and route shields. On by default. */
   showLabels?: boolean;
+  /** Which road & rail tiers are visible on the 3D diorama. */
+  roadLayers?: RoadLayerVisibility;
   pickMode: boolean;
   onPickLocation?: (coords: [number, number, number], region: RegionId) => void;
 }
@@ -243,11 +256,11 @@ const RELIEFS: Relief[] = [
     bands: [[0.1, '#7cc478'], [0.32, '#68b069'], [0.5, '#8fae6c'], [0.62, '#a8946f'], [0.7, '#8a7568']],
   },
   {
-    // Kirishima and Sakurajima
+    // Kirishima, Sakurajima & Mt. Unzen
     land: 'kyushu',
-    center: [31.59, 130.66],
-    reach: [1.6, 1.6],
-    step: 0.04,
+    center: [32.15, 130.52],
+    reach: [2.2, 2.8],
+    step: 0.045,
     bands: [[0.1, '#7cc478'], [0.28, '#6fae6a'], [0.4, '#a08c70'], [0.48, '#7f6d66']],
   },
   {
@@ -259,27 +272,43 @@ const RELIEFS: Relief[] = [
     bands: [[0.1, '#7fc67c'], [0.3, '#5fa968'], [0.42, '#7d9c70'], [0.52, '#8b8b80']],
   },
   {
-    // Jirisan
+    // Jirisan, Deogyusan, Mudeungsan & Palgongsan
     land: 'korea-mainland',
-    center: [35.34, 127.73],
-    reach: [1.8, 1.8],
-    step: 0.045,
-    bands: [[0.1, '#80c67e'], [0.28, '#62ab6b'], [0.44, '#4f9560']],
-  },
-  {
-    // Baekdudaegan and Seoraksan
-    land: 'korea-mainland',
-    center: [37.6, 128.43],
-    reach: [2.3, 5.7],
+    center: [35.56, 127.85],
+    reach: [3.2, 3.0],
     step: 0.055,
-    bands: [[0.1, '#80c67e'], [0.28, '#62ab6b'], [0.4, '#7ba277'], [0.48, '#b9bcae']],
+    bands: [[0.09, '#80c67e'], [0.26, '#62ab6b'], [0.42, '#4f9560']],
   },
   {
-    // Mt. Fuji
+    // Baekdudaegan, Taebaeksan, Seoraksan & Bukhansan
+    land: 'korea-mainland',
+    center: [37.52, 128.15],
+    reach: [3.6, 5.7],
+    step: 0.06,
+    bands: [[0.09, '#80c67e'], [0.28, '#62ab6b'], [0.4, '#7ba277'], [0.48, '#b9bcae']],
+  },
+  {
+    // Mt. Daisen (Chugoku) & Kii Mountains (Omine)
     land: 'honshu',
-    center: [35.3606, 138.7274],
-    reach: [2.1, 2.1],
-    step: 0.035,
+    center: [34.85, 134.72],
+    reach: [4.6, 2.8],
+    step: 0.06,
+    bands: [[0.1, '#80bd7d'], [0.28, '#5f9c67'], [0.42, '#77937d']],
+  },
+  {
+    // Shikoku Mountains (Mt. Ishizuchi)
+    land: 'shikoku',
+    center: [33.77, 133.12],
+    reach: [1.8, 1.4],
+    step: 0.045,
+    bands: [[0.1, '#80bd7d'], [0.28, '#5e9b66'], [0.44, '#7a9482']],
+  },
+  {
+    // Mt. Fuji & Hakone
+    land: 'honshu',
+    center: [35.34, 138.82],
+    reach: [2.4, 2.2],
+    step: 0.036,
     bands: [[0.12, '#84bd80'], [0.34, '#5f9b6c'], [0.52, '#7d83a0'], [0.74, '#8b93b4'], [0.8, '#ffffff'], [1.15, '#ffffff']],
   },
   {
@@ -291,11 +320,19 @@ const RELIEFS: Relief[] = [
     bands: [[0.1, '#80bd7d'], [0.3, '#5b9a68'], [0.46, '#83949a'], [0.56, '#a3adba'], [0.62, '#ffffff']],
   },
   {
-    // Daisetsuzan, Hokkaido
+    // Tohoku spine: Bandai, Zao, Iwate & Hakkoda
+    land: 'honshu',
+    center: [39.12, 140.62],
+    reach: [2.4, 5.4],
+    step: 0.06,
+    bands: [[0.1, '#82be81'], [0.28, '#5d9b6b'], [0.42, '#8b9ba6'], [0.48, '#e8eef5']],
+  },
+  {
+    // Hokkaido: Mt. Yotei, Daisetsuzan, Hidaka & Akan
     land: 'hokkaido',
-    center: [43.663, 142.854],
-    reach: [2.5, 2.5],
-    step: 0.05,
+    center: [43.28, 142.45],
+    reach: [5.4, 3.6],
+    step: 0.06,
     bands: [[0.1, '#93c69f'], [0.28, '#6fa886'], [0.42, '#9db3b8'], [0.52, '#ffffff']],
   },
 ];
@@ -433,20 +470,168 @@ const CRATER_RIM = (() => {
   return tint(rim, '#7d6a62', 0.12);
 })();
 
-/** Grass and rock with faint, slowly varying patches of light and dark meadow. */
+/**
+ * Real-scale cartographic ground map (2048x2048, shared across all land & relief meshes with 0
+ * extra draw calls):
+ * - R channel: 24 metropolitan urban ground footprints (warm stone-cream + micro city block grid)
+ * - G channel: major agricultural plains (sunlit golden-sage rice paddy patchwork)
+ * - B channel: iconic coastal sandy beaches
+ */
+const LAND_DETAIL_BOX = { x: -47, z: -77.5, size: 150, pixels: 2048 };
+
+const URBAN_ZONES: [lat: number, lng: number, radius: number, strength: number][] = [
+  // South Korea metros
+  [37.55, 126.99, 1.35, 1.0], // Seoul Metro
+  [37.45, 126.68, 0.72, 0.85], // Incheon
+  [37.27, 127.03, 0.65, 0.8], // Suwon / Yongin
+  [36.35, 127.38, 0.68, 0.82], // Daejeon
+  [35.87, 128.60, 0.78, 0.88], // Daegu
+  [35.16, 129.06, 0.98, 0.95], // Busan
+  [35.54, 129.31, 0.56, 0.78], // Ulsan
+  [35.15, 126.85, 0.65, 0.8], // Gwangju
+  [35.82, 127.15, 0.45, 0.7], // Jeonju
+  [33.50, 126.53, 0.42, 0.72], // Jeju City
+  // Japan metros
+  [33.59, 130.40, 0.82, 0.92], // Fukuoka
+  [33.88, 130.84, 0.60, 0.82], // Kitakyushu
+  [32.80, 130.71, 0.52, 0.78], // Kumamoto
+  [34.40, 132.46, 0.70, 0.85], // Hiroshima
+  [34.66, 133.92, 0.58, 0.76], // Okayama
+  [34.69, 135.50, 1.42, 1.0], // Osaka Metro
+  [34.70, 135.20, 0.68, 0.88], // Kobe
+  [35.00, 135.76, 0.74, 0.88], // Kyoto
+  [35.17, 136.90, 1.18, 0.95], // Nagoya / Chukyo
+  [35.68, 139.75, 1.95, 1.0], // Greater Tokyo
+  [35.46, 139.62, 0.95, 0.92], // Yokohama / Kawasaki
+  [38.26, 140.88, 0.68, 0.82], // Sendai
+  [43.06, 141.35, 0.85, 0.9], // Sapporo
+  [26.22, 127.69, 0.52, 0.82], // Naha
+];
+
+const FARM_PLAINS: [lat: number, lng: number, radius: number][] = [
+  [35.82, 126.92, 1.8], // Honam / Gimje Plain
+  [35.24, 128.86, 1.1], // Gimhae / Nakdong Delta
+  [36.75, 126.82, 1.5], // Chungnam Naepo Plain
+  [33.25, 130.42, 1.2], // Tsukushi / Saga Plain
+  [35.22, 136.75, 1.4], // Nobi Plain
+  [36.15, 139.75, 2.3], // Kanto Plain
+  [37.75, 139.02, 1.6], // Echigo / Niigata Plain
+  [38.35, 140.98, 1.2], // Sendai Plain
+  [43.22, 141.68, 1.7], // Ishikari Plain
+  [42.92, 143.20, 1.9], // Tokachi Plain
+];
+
+const SANDY_BEACHES: [lat: number, lng: number, radius: number][] = [
+  [35.16, 129.16, 0.28], // Haeundae / Gwangalli
+  [37.80, 128.90, 0.32], // Gyeongpo / Gangneung
+  [33.40, 126.26, 0.34], // Jeju Hyeopjae / Aewol
+  [33.54, 126.67, 0.28], // Jeju Hamdeok
+  [33.58, 130.26, 0.34], // Itoshima / Momochi
+  [35.31, 139.46, 0.36], // Shonan / Kamakura
+  [33.68, 135.35, 0.30], // Shirahama
+  [26.45, 127.80, 0.45], // Okinawa Emerald Coast
+];
+
+function createLandDetailMap(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = LAND_DETAIL_BOX.pixels;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const unit = LAND_DETAIL_BOX.pixels / LAND_DETAIL_BOX.size;
+    const toPx = (lat: number, lng: number): [number, number] => {
+      const [x, z] = latLonToXZ(lat, lng);
+      return [(x - LAND_DETAIL_BOX.x) * unit, (z - LAND_DETAIL_BOX.z) * unit];
+    };
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.globalCompositeOperation = 'lighter';
+
+    const paintRadial = (lat: number, lng: number, radius: number, color: string) => {
+      const [px, py] = toPx(lat, lng);
+      const r = radius * unit;
+      const g = ctx.createRadialGradient(px, py, r * 0.12, px, py, r);
+      g.addColorStop(0, color);
+      g.addColorStop(0.55, color.replace(/[\d.]+\)$/, '0.45)'));
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fill();
+    };
+
+    for (const [lat, lng, radius, strength] of URBAN_ZONES) {
+      paintRadial(lat, lng, radius, `rgba(255,0,0,${strength})`);
+    }
+    for (const [lat, lng, radius] of FARM_PLAINS) {
+      paintRadial(lat, lng, radius, 'rgba(0,220,0,0.85)');
+    }
+    for (const [lat, lng, radius] of SANDY_BEACHES) {
+      paintRadial(lat, lng, radius, 'rgba(0,0,255,0.9)');
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.flipY = false;
+  return texture;
+}
+
+const landUniforms = {
+  uLandDetail: { value: createLandDetailMap() },
+  uLandNight: { value: 0 },
+};
+
+/** Grass, urban footprints, agricultural patchwork plains, beaches, and mountain rock. */
 const LAND_MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
 LAND_MATERIAL.onBeforeCompile = (shader) => {
+  Object.assign(shader.uniforms, landUniforms);
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nvarying vec2 vGround;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = position.xz;');
+    .replace('#include <common>', '#include <common>\nvarying vec2 vGround;\nvarying float vGroundY;')
+    .replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\nvGround = position.xz;\nvGroundY = position.y;',
+    );
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying vec2 vGround;')
+    .replace(
+      '#include <common>',
+      `#include <common>
+      varying vec2 vGround;
+      varying float vGroundY;
+      uniform sampler2D uLandDetail;
+      uniform float uLandNight;`,
+    )
     .replace(
       '#include <color_fragment>',
       `#include <color_fragment>
       float broad = sin(vGround.x * 0.9 + sin(vGround.y * 0.7) * 1.7) * sin(vGround.y * 1.1 + sin(vGround.x * 0.6) * 1.5);
       float fine = sin(vGround.x * 3.7 + sin(vGround.y * 2.9) * 1.3) * sin(vGround.y * 4.3 + sin(vGround.x * 3.1));
-      diffuseColor.rgb *= 1.0 + broad * 0.045 + fine * 0.025;`,
+      diffuseColor.rgb *= 1.0 + broad * 0.045 + fine * 0.025;
+
+      // Only tint flat lowlands and foothills (leave steep cliffs & high alpine peaks natural).
+      float flatMask = smoothstep(${(LAND_BASE_Y - 0.05).toFixed(2)}, ${(LAND_BASE_Y + 0.02).toFixed(2)}, vGroundY)
+        * (1.0 - smoothstep(${(LAND_BASE_Y + 0.16).toFixed(2)}, ${(LAND_BASE_Y + 0.34).toFixed(2)}, vGroundY));
+      vec2 detailUv = (vGround - vec2(${LAND_DETAIL_BOX.x.toFixed(1)}, ${LAND_DETAIL_BOX.z.toFixed(1)})) / ${LAND_DETAIL_BOX.size.toFixed(1)};
+      vec3 landDetail = texture2D(uLandDetail, detailUv).rgb * flatMask;
+
+      // Agricultural plains: subtle sunlit golden-sage rice paddy patchwork.
+      float fieldX = step(0.5, fract(vGround.x * 4.5 + floor(vGround.y * 4.5) * 0.37));
+      float fieldY = step(0.5, fract(vGround.y * 4.5));
+      float fieldTone = mix(0.95, 1.08, fieldX * 0.6 + fieldY * 0.4);
+      vec3 farmColor = mix(diffuseColor.rgb, vec3(0.62, 0.77, 0.44) * fieldTone, 0.48);
+      diffuseColor.rgb = mix(diffuseColor.rgb, farmColor, smoothstep(0.08, 0.85, landDetail.g) * (1.0 - landDetail.r * 0.7));
+
+      // Coastal sandy beaches.
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.87, 0.71), smoothstep(0.18, 0.9, landDetail.b) * 0.58);
+
+      // Metropolitan urban ground footprints + close-up miniature city block street grid.
+      float urban = smoothstep(0.14, 0.86, landDetail.r);
+      float eyeDist = length(vViewPosition);
+      float blockFade = 1.0 - smoothstep(14.0, 38.0, eyeDist);
+      vec2 grid = abs(fract(vGround * 14.0) - 0.5);
+      float streetLine = 1.0 - smoothstep(0.38, 0.47, max(grid.x, grid.y));
+      vec3 urbanBase = mix(vec3(0.82, 0.82, 0.79), vec3(0.28, 0.33, 0.42), uLandNight);
+      vec3 urbanBlock = mix(urbanBase * 0.91, urbanBase * 1.05, streetLine * blockFade);
+      diffuseColor.rgb = mix(diffuseColor.rgb, urbanBlock, urban * 0.74);
+      // Warm evening metropolitan glow in urban cores.
+      diffuseColor.rgb += vec3(0.95, 0.68, 0.32) * urban * uLandNight * (0.14 + (1.0 - streetLine) * 0.14 * blockFade);`,
     );
 };
 
@@ -454,8 +639,13 @@ LAND_MATERIAL.onBeforeCompile = (shader) => {
  * Highways and railways
  * ---------------------------------------------------------------------------------------------- */
 
-/** Railways run a little above the highways, so crossings never flicker. */
-const LIFT = { highway: 0.022, rail: 0.028 };
+/** Four-tier height stack so national roads, expressways, local rail and high-speed rail never flicker. */
+const LIFT: Record<CorridorKind, number> = {
+  national: 0.017,
+  highway: 0.023,
+  local_rail: 0.027,
+  rail: 0.032,
+};
 const ROAD_STEP = 0.03;
 
 /** Even steps along a corridor, with its corners rounded off a little. */
@@ -553,10 +743,13 @@ function createStrips(lines: Ground[][], lift: number): THREE.BufferGeometry {
   return builder.build();
 }
 
-/** Junctions of the main lines. */
+/** Junctions of the main expressway, national highway, high-speed rail & metro lines. */
 const HUBS: RouteNodeId[] = [
-  'seoul', 'daejeon', 'daegu', 'busan', 'gwangju', 'gangneung', 'hakata', 'kumamoto_station', 'beppu_station',
-  'hiroshima', 'shin_osaka', 'kyoto', 'nagoya', 'tokyo', 'sendai', 'sapporo', 'kokusai_dori',
+  'seoul', 'icn_t1', 'daejeon', 'daegu', 'busan', 'gwangju', 'gangneung', 'jeonju', 'yeosu', 'cju_airport',
+  'hakata', 'kumamoto_station', 'beppu_station', 'oita', 'nagasaki', 'kagoshima_chuo',
+  'hiroshima', 'okayama', 'matsue', 'shin_osaka', 'kix_airport', 'sannomiya', 'kyoto', 'nara',
+  'nagoya', 'kanazawa', 'tokyo', 'yokohama', 'hnd_airport', 'nrt_airport', 'niigata',
+  'sendai', 'shin_aomori', 'hakodate', 'sapporo', 'cts_airport', 'asahikawa', 'kokusai_dori', 'nago',
 ];
 
 function createHubDots(): THREE.BufferGeometry {
@@ -576,9 +769,9 @@ function createHubDots(): THREE.BufferGeometry {
   return builder.build();
 }
 
-type StripStyle = 'casing' | 'highway' | 'rail' | 'tunnel' | 'hub';
+type StripStyle = 'casing' | 'highway' | 'national' | 'rail' | 'local_rail' | 'tunnel' | 'hub';
 
-/** Shared animated uniforms for highway lanes, railway sleepers, night glow, and weather sheen. */
+/** Shared animated uniforms for highway lanes, national roads, railway sleepers, night glow, and weather sheen. */
 const networkUniforms = {
   uNetTime: { value: 0 },
   uNetNight: { value: 0 },
@@ -587,8 +780,9 @@ const networkUniforms = {
 };
 
 /**
- * Miniature-diorama road & rail ribbons. Width adapts to camera distance, while the fragment
- * shader draws lane dividers, railway sleepers & dual rails, wet sheen, frost, and night flow.
+ * Miniature-diorama 4-tier road & rail ribbons. Width adapts to camera distance, while the fragment
+ * shader draws expressway lane dividers, national highway shoulders, high-speed & commuter railway
+ * sleepers/rails, wet sheen, frost, and night flow.
  */
 function stripMaterial(
   width: number,
@@ -638,6 +832,19 @@ function stripMaterial(
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.78 + vec3(0.32, 0.42, 0.55) * wetSheen, uNetWet * 0.75);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.93, 0.98), smoothstep(0.45, 0.95, edgeDist) * uNetSnow * 0.65);
       `;
+    } else if (style === 'national') {
+      fragDetail = `
+        float edgeDist = abs(vAcross);
+        float laneStep = 0.075 * exp2(max(0.0, ceil(log2(max(vEye, 1.0) / 7.0))));
+        float laneFade = 1.0 - smoothstep(32.0, 74.0, vEye);
+        float centerMask = 1.0 - smoothstep(0.04, 0.12, edgeDist);
+        float dashMask = step(0.48, fract(vAlong / laneStep));
+        // Subtle warm-slate dashed divider on ivory national highway surface.
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.46, 0.32), centerMask * dashMask * 0.55 * laneFade);
+        diffuseColor.rgb += vec3(0.95, 0.74, 0.48) * 0.12 * uNetNight;
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.84, uNetWet * 0.55);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.96, 1.0), uNetSnow * 0.45);
+      `;
     } else if (style === 'rail') {
       fragDetail = `
         float railAcross = abs(vAcross);
@@ -652,6 +859,19 @@ function stripMaterial(
         float railPulse = smoothstep(0.82, 0.99, sin(vAlong * 8.0 - uNetTime * 3.1) * 0.5 + 0.5);
         diffuseColor.rgb += vec3(0.35, 0.82, 1.0) * (0.12 + railPulse * 0.28) * uNetNight;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.94, 1.0), uNetSnow * 0.35);
+      `;
+    } else if (style === 'local_rail') {
+      fragDetail = `
+        float railAcross = abs(vAcross);
+        float tieStep = 0.038 * exp2(max(0.0, ceil(log2(max(vEye, 1.0) / 5.5))));
+        float detailFade = 1.0 - smoothstep(38.0, 88.0, vEye);
+        // Crisp commuter/JR tie ticks + mint-white rail sheen.
+        float sleeper = step(0.52, fract(vAlong / tieStep));
+        diffuseColor.rgb = mix(diffuseColor.rgb * 0.78, vec3(0.88, 0.99, 0.94), sleeper * 0.45 * detailFade);
+        float dualRail = 1.0 - smoothstep(0.05, 0.16, abs(railAcross - 0.55));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.90, 1.0, 0.95), dualRail * 0.7 * detailFade);
+        float metroPulse = smoothstep(0.84, 0.99, sin(vAlong * 12.0 - uNetTime * 2.4) * 0.5 + 0.5);
+        diffuseColor.rgb += vec3(0.28, 0.95, 0.68) * (0.12 + metroPulse * 0.22) * uNetNight;
       `;
     } else if (style === 'tunnel') {
       fragDetail = `
@@ -687,45 +907,63 @@ function stripMaterial(
   return material;
 }
 
-const linesOf = (kind: 'rail' | 'highway', tunnels = false) =>
+const linesOf = (kind: CorridorKind, tunnels = false) =>
   CORRIDORS.filter((corridor) => corridor.kind === kind && corridor.isTunnel === tunnels).map(({ line }) => line);
+const NATIONAL_STRIPS = createStrips(linesOf('national'), LIFT.national);
 const HIGHWAY_STRIPS = createStrips(linesOf('highway'), LIFT.highway);
+const LOCAL_RAIL_STRIPS = createStrips(linesOf('local_rail'), LIFT.local_rail);
 const RAIL_STRIPS = createStrips(linesOf('rail'), LIFT.rail);
 const TUNNEL_STRIPS = createStrips(linesOf('rail', true), LIFT.rail);
 const HUB_DOTS = createHubDots();
 
 type StripColors = Record<TimeOfDay, string>;
 
+const NATIONAL_CASING: StripColors = { day: '#b86843', sunset: '#9a5338', night: '#523124' };
+const NATIONAL_FILL: StripColors = { day: '#fff7ea', sunset: '#fae3c6', night: '#a88c74' };
 const HIGHWAY_CASING: StripColors = { day: '#b45309', sunset: '#9a3412', night: '#451a03' };
 const HIGHWAY_FILL: StripColors = { day: '#f59e0b', sunset: '#f59e2d', night: '#8f5f1e' };
+const LOCAL_RAIL_CASING: StripColors = { day: '#065f46', sunset: '#065f46', night: '#064e3b' };
+const LOCAL_RAIL_FILL: StripColors = { day: '#10b981', sunset: '#34d399', night: '#10b981' };
 const RAIL_CASING: StripColors = { day: '#1e40af', sunset: '#1d4ed8', night: '#172554' };
 const RAIL_FILL: StripColors = { day: '#38bdf8', sunset: '#5cc3f0', night: '#3b82f6' };
 const HUB_CASING: StripColors = { day: '#334155', sunset: '#475569', night: '#0f172a' };
 const HUB_FILL: StripColors = { day: '#ffffff', sunset: '#fff7ed', night: '#e2e8f0' };
 
-const NETWORK: { geometry: THREE.BufferGeometry; material: THREE.MeshBasicMaterial; colors: StripColors }[] = [
-  { geometry: HIGHWAY_STRIPS, material: stripMaterial(1.85, 0, 'casing'), colors: HIGHWAY_CASING },
-  { geometry: HIGHWAY_STRIPS, material: stripMaterial(1.22, 1, 'highway'), colors: HIGHWAY_FILL },
-  { geometry: RAIL_STRIPS, material: stripMaterial(1.55, 2, 'casing'), colors: RAIL_CASING },
-  { geometry: RAIL_STRIPS, material: stripMaterial(0.82, 3, 'rail'), colors: RAIL_FILL },
-  { geometry: TUNNEL_STRIPS, material: stripMaterial(1.45, 2, 'casing', true), colors: RAIL_CASING },
-  { geometry: TUNNEL_STRIPS, material: stripMaterial(0.72, 3, 'tunnel', true), colors: RAIL_FILL },
-  { geometry: HUB_DOTS, material: stripMaterial(3.2, 4, 'casing'), colors: HUB_CASING },
-  { geometry: HUB_DOTS, material: stripMaterial(2.2, 5, 'hub'), colors: HUB_FILL },
+const NETWORK: {
+  layerKey: CorridorKind | 'hub';
+  geometry: THREE.BufferGeometry;
+  material: THREE.MeshBasicMaterial;
+  colors: StripColors;
+}[] = [
+  { layerKey: 'national', geometry: NATIONAL_STRIPS, material: stripMaterial(1.32, 0, 'casing'), colors: NATIONAL_CASING },
+  { layerKey: 'national', geometry: NATIONAL_STRIPS, material: stripMaterial(0.84, 1, 'national'), colors: NATIONAL_FILL },
+  { layerKey: 'highway', geometry: HIGHWAY_STRIPS, material: stripMaterial(1.85, 2, 'casing'), colors: HIGHWAY_CASING },
+  { layerKey: 'highway', geometry: HIGHWAY_STRIPS, material: stripMaterial(1.22, 3, 'highway'), colors: HIGHWAY_FILL },
+  { layerKey: 'local_rail', geometry: LOCAL_RAIL_STRIPS, material: stripMaterial(1.18, 4, 'casing'), colors: LOCAL_RAIL_CASING },
+  { layerKey: 'local_rail', geometry: LOCAL_RAIL_STRIPS, material: stripMaterial(0.64, 5, 'local_rail'), colors: LOCAL_RAIL_FILL },
+  { layerKey: 'rail', geometry: RAIL_STRIPS, material: stripMaterial(1.55, 6, 'casing'), colors: RAIL_CASING },
+  { layerKey: 'rail', geometry: RAIL_STRIPS, material: stripMaterial(0.82, 7, 'rail'), colors: RAIL_FILL },
+  { layerKey: 'rail', geometry: TUNNEL_STRIPS, material: stripMaterial(1.45, 6, 'casing', true), colors: RAIL_CASING },
+  { layerKey: 'rail', geometry: TUNNEL_STRIPS, material: stripMaterial(0.72, 7, 'tunnel', true), colors: RAIL_FILL },
+  { layerKey: 'hub', geometry: HUB_DOTS, material: stripMaterial(3.0, 8, 'casing'), colors: HUB_CASING },
+  { layerKey: 'hub', geometry: HUB_DOTS, material: stripMaterial(2.0, 9, 'hub'), colors: HUB_FILL },
 ];
 
 function Network({
   timeOfDay,
   activeWeather,
   lit,
+  roadLayers,
 }: {
   timeOfDay: TimeOfDay;
   activeWeather?: WeatherCondition | null;
   lit: boolean;
+  roadLayers: RoadLayerVisibility;
 }) {
   useLayoutEffect(() => {
     NETWORK.forEach(({ material, colors }) => material.color.set(colors[timeOfDay]));
     networkUniforms.uNetNight.value = timeOfDay === 'night' ? 1 : timeOfDay === 'sunset' ? 0.45 : 0;
+    landUniforms.uLandNight.value = timeOfDay === 'night' ? 1 : timeOfDay === 'sunset' ? 0.35 : 0;
     networkUniforms.uNetWet.value =
       activeWeather === 'rain' || activeWeather === 'heavy_rain' || activeWeather === 'thunder'
         ? 1
@@ -740,11 +978,15 @@ function Network({
     networkUniforms.uNetTime.value = clock.elapsedTime;
   });
 
+  const anyVisible =
+    roadLayers.highway || roadLayers.national || roadLayers.rail || roadLayers.local_rail;
+
   return (
     <>
-      {NETWORK.map(({ geometry, material }, index) => (
-        <mesh key={index} geometry={geometry} material={material} />
-      ))}
+      {NETWORK.map(({ layerKey, geometry, material }, index) => {
+        const visible = layerKey === 'hub' ? anyVisible : roadLayers[layerKey];
+        return <mesh key={index} geometry={geometry} material={material} visible={visible} />;
+      })}
       <mesh geometry={BRIDGES} material={SOLID_MATERIAL} castShadow receiveShadow />
       {BRIDGE_LAMPS && <mesh geometry={BRIDGE_LAMPS} material={lampMaterial(lit)} />}
     </>
@@ -893,14 +1135,22 @@ const RIVERS: River[] = [
     winding: 0.045,
   },
   { course: [[36.46, 127.28], [36.32, 127.05], [36.02, 126.73]], width: 0.055, winding: 0.05 }, // Geum
+  { course: [[35.24, 126.92], [35.12, 126.76], [34.96, 126.64], [34.81, 126.44]], width: 0.048, winding: 0.035 }, // Yeongsan
+  { course: [[35.42, 127.32], [35.22, 127.48], [35.02, 127.76], [34.94, 127.80]], width: 0.042, winding: 0.03 }, // Seomjin
   { course: [[35.75, 139.8], [35.71, 139.798], [35.65, 139.77]], width: 0.04, winding: 0.006 }, // Sumida
+  { course: [[36.22, 139.28], [36.05, 139.88], [35.88, 140.42], [35.74, 140.85]], width: 0.062, winding: 0.035 }, // Tone
   {
     // Yodo, which drains Lake Biwa through Uji
     course: [[35.03, 135.9], [34.965, 135.91], [34.89, 135.82], [34.86, 135.68], [34.72, 135.51], [34.68, 135.42]],
     width: 0.05,
     winding: 0.015,
   },
+  { course: [[35.68, 137.45], [35.42, 137.02], [35.22, 136.72], [35.04, 136.72]], width: 0.054, winding: 0.025 }, // Kiso
+  { course: [[36.58, 138.22], [37.16, 138.72], [37.55, 138.86], [37.93, 139.07]], width: 0.058, winding: 0.04 }, // Shinano
+  { course: [[39.65, 141.15], [39.15, 141.18], [38.75, 141.28], [38.43, 141.32]], width: 0.05, winding: 0.03 }, // Kitakami
+  { course: [[34.04, 133.88], [34.06, 134.25], [34.08, 134.58]], width: 0.046, winding: 0.02 }, // Yoshino (Shikoku)
   { course: [[33.47, 130.42], [33.53, 130.43], [33.565, 130.41], [33.592, 130.388], [33.61, 130.388]], width: 0.022, winding: 0.006 }, // Naka
+  { course: [[33.32, 130.94], [33.33, 130.65], [33.24, 130.46], [33.12, 130.36]], width: 0.038, winding: 0.024 }, // Chikugo
   {
     // Shirakawa, from the foot of Mt. Aso around the south of Kumamoto
     course: [
@@ -909,6 +1159,7 @@ const RIVERS: River[] = [
     width: 0.028,
     winding: 0.012,
   },
+  { course: [[43.68, 142.36], [43.45, 141.88], [43.22, 141.58], [43.25, 141.34]], width: 0.062, winding: 0.04 }, // Ishikari (Hokkaido)
 ];
 
 /** Shoreline of Lake Biwa, clockwise from Otsu. The railways along both shores set its limits. */
@@ -936,6 +1187,26 @@ const evenPoints = (curve: THREE.CatmullRomCurve3, step: number): Ground[] =>
 const LAKE_BIWA: Outline = outlineOf(
   evenPoints(smoothCurve(BIWA_SHORE.map(([lat, lng]) => latLonToXZ(lat, lng)), true), LAKE_STEP).slice(0, -1),
 );
+
+/** Additional lakes: Kasumigaura (Kanto) and Toya (Hokkaido), alongside Lake Biwa. */
+const EXTRA_LAKES: Outline[] = [
+  // Lake Kasumigaura
+  [
+    [36.08, 140.32], [36.11, 140.42], [36.04, 140.50], [35.96, 140.52],
+    [35.94, 140.42], [35.99, 140.34],
+  ],
+  // Lake Toya
+  [
+    [42.63, 140.82], [42.62, 140.89], [42.57, 140.91], [42.55, 140.84],
+    [42.58, 140.79],
+  ],
+].map((shore) =>
+  outlineOf(
+    evenPoints(smoothCurve(shore.map(([lat, lng]) => latLonToXZ(lat, lng)), true), LAKE_STEP).slice(0, -1),
+  ),
+);
+
+const ALL_LAKES: Outline[] = [LAKE_BIWA, ...EXTRA_LAKES];
 
 /** Bends a line around the landmarks in its way. Between two of them it keeps to the middle. */
 function skirtLandmarks(line: Ground[], reach: number): Ground[] {
@@ -1057,31 +1328,33 @@ function createInlandWater(): THREE.BufferGeometry {
     });
   }
 
-  // The shore slopes down through a band of shallows into the open lake.
+  // The shore slopes down through a band of shallows into every lake.
   const up: [number, number, number] = [0, 1, 0];
-  const { coast } = LAKE_BIWA;
-  const lakeY = groundHeight(...coast[0]) + WATER_LIFT;
-  const shore = coast.map((point) => vertex(point, lakeY, 1, [0, 0, 0], up));
-  const inner = coast.map(([x, z], i): Ground => {
-    const [ax, az] = coast[(i + coast.length - 1) % coast.length];
-    const [bx, bz] = coast[(i + 1) % coast.length];
-    const length = Math.hypot(bx - ax, bz - az) || 1;
-    const [nx, nz] = [-(bz - az) / length, (bx - ax) / length];
-    // Narrow bays have no room for the full width.
-    for (let depth = LAKE_SHALLOWS; depth > 0.01; depth *= 0.85) {
-      const point: Ground = [x + nx * depth, z + nz * depth];
-      if (isInside(LAKE_BIWA, ...point) && coastDistance(LAKE_BIWA, ...point) > depth * 0.86) return point;
+  for (const lake of ALL_LAKES) {
+    const { coast } = lake;
+    const lakeY = groundHeight(...coast[0]) + WATER_LIFT;
+    const shore = coast.map((point) => vertex(point, lakeY, 1, [0, 0, 0], up));
+    const inner = coast.map(([x, z], i): Ground => {
+      const [ax, az] = coast[(i + coast.length - 1) % coast.length];
+      const [bx, bz] = coast[(i + 1) % coast.length];
+      const length = Math.hypot(bx - ax, bz - az) || 1;
+      const [nx, nz] = [-(bz - az) / length, (bx - ax) / length];
+      // Narrow bays have no room for the full width.
+      for (let depth = LAKE_SHALLOWS; depth > 0.01; depth *= 0.85) {
+        const point: Ground = [x + nx * depth, z + nz * depth];
+        if (isInside(lake, ...point) && coastDistance(lake, ...point) > depth * 0.86) return point;
+      }
+      return [x + nx * 0.01, z + nz * 0.01];
+    });
+    const deep = inner.map((point) => vertex(point, lakeY, 0, [0, 0, 0], up));
+    coast.forEach((_, i) => {
+      const next = (i + 1) % coast.length;
+      indices.push(shore[i], deep[i], shore[next], shore[next], deep[i], deep[next]);
+    });
+    // Shapes live in XY: with y = -z, a counterclockwise triangle faces up.
+    for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(inner.map(([x, z]) => new THREE.Vector2(x, -z)), [])) {
+      indices.push(deep[a], deep[b], deep[c]);
     }
-    return [x + nx * 0.01, z + nz * 0.01];
-  });
-  const deep = inner.map((point) => vertex(point, lakeY, 0, [0, 0, 0], up));
-  coast.forEach((_, i) => {
-    const next = (i + 1) % coast.length;
-    indices.push(shore[i], deep[i], shore[next], shore[next], deep[i], deep[next]);
-  });
-  // Shapes live in XY: with y = -z, a counterclockwise triangle faces up.
-  for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(inner.map(([x, z]) => new THREE.Vector2(x, -z)), [])) {
-    indices.push(deep[a], deep[b], deep[c]);
   }
 
   const geometry = new THREE.BufferGeometry();
@@ -1370,11 +1643,11 @@ RIVER_LINES.forEach(({ line, width }) =>
     for (const across of [-reach, 0, reach]) reserved.add(x - (bz - az) * across, z + (bx - ax) * across);
   }),
 );
-LAKE_BIWA.coast.forEach(([x, z]) => reserved.add(x, z));
+ALL_LAKES.forEach((lake) => lake.coast.forEach(([x, z]) => reserved.add(x, z)));
 
 /** True where a road, a river or a lake lies within `radius`. */
 const isReserved = (x: number, z: number, radius: number) =>
-  reserved.hasWithin(x, z, radius) || isInside(LAKE_BIWA, x, z);
+  reserved.hasWithin(x, z, radius) || ALL_LAKES.some((lake) => isInside(lake, x, z));
 
 const occupied = new NeighborGrid(0.4);
 LIGHTHOUSES.forEach(({ x, z }) => occupied.add(x, z));
@@ -2629,10 +2902,37 @@ interface LabelState {
 const labelPoint = new THREE.Vector3();
 const labelView = new THREE.Vector3();
 
-/** Names of both countries, their islands and main cities, arranged so that they never overlap. */
-function MapLabels({ timeOfDay, locale }: { timeOfDay: TimeOfDay; locale: Locale }) {
+/** Zoom distances at which route shields fade in (cleanly hidden from full overview). */
+const SHIELD_TIER_1_FADE: [from: number, to: number] = [56, 74];
+const SHIELD_TIER_2_FADE: [from: number, to: number] = [20, 32];
+
+const SHIELD_POSITIONS = ROAD_RAIL_SHIELDS.map((shield) => ({
+  ...shield,
+  position: latLonToScene(shield.lat, shield.lng, 0.05),
+}));
+
+const SHIELD_BADGE_STYLE: Record<CorridorKind, string> = {
+  highway: 'bg-amber-600/92 text-white ring-amber-200/80',
+  national: 'bg-orange-50/92 text-amber-950 ring-amber-700/55',
+  rail: 'bg-sky-700/92 text-white ring-sky-200/80',
+  local_rail: 'bg-emerald-700/92 text-white ring-emerald-200/80',
+};
+
+/** Names of countries, islands, main cities and road/rail shields, arranged so they never overlap. */
+function MapLabels({
+  timeOfDay,
+  locale,
+  roadLayers,
+}: {
+  timeOfDay: TimeOfDay;
+  locale: Locale;
+  roadLayers: RoadLayerVisibility;
+}) {
   const states = useRef<LabelState[]>(
     MAP_LABELS.map(() => ({ anchor: null, name: null, measured: null, width: 0, height: 0, spot: 0 })),
+  );
+  const shieldStates = useRef<LabelState[]>(
+    SHIELD_POSITIONS.map(() => ({ anchor: null, name: null, measured: null, width: 0, height: 0, spot: 0 })),
   );
   const look = LABEL_LOOK[timeOfDay];
 
@@ -2640,6 +2940,8 @@ function MapLabels({ timeOfDay, locale }: { timeOfDay: TimeOfDay; locale: Locale
     camera.getWorldDirection(labelView);
     const zoom = camera.position.y / Math.max(0.1, -labelView.y);
     const tier2 = 1 - THREE.MathUtils.smoothstep(zoom, ...TIER_2_FADE);
+    const shieldT1 = 1 - THREE.MathUtils.smoothstep(zoom, ...SHIELD_TIER_1_FADE);
+    const shieldT2 = 1 - THREE.MathUtils.smoothstep(zoom, ...SHIELD_TIER_2_FADE);
     const taken: Box[] = [];
 
     MAP_LABELS.forEach(({ kind, tier, side, position }, index) => {
@@ -2675,6 +2977,49 @@ function MapLabels({ timeOfDay, locale }: { timeOfDay: TimeOfDay; locale: Locale
           taken.push([x + left, y + top, x + left + width, y + top + height]);
           name.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
         }
+      }
+      anchor.style.opacity = opacity.toFixed(2);
+      anchor.style.visibility = opacity < 0.01 ? 'hidden' : 'visible';
+    });
+
+    // Route & rail shields appear smoothly as the user zooms into a region, yielding to city labels.
+    SHIELD_POSITIONS.forEach(({ kind, tier, position }, index) => {
+      const state = shieldStates.current[index];
+      const { anchor, name } = state;
+      if (!anchor || !name) return;
+      if (!roadLayers[kind]) {
+        anchor.style.opacity = '0';
+        anchor.style.visibility = 'hidden';
+        return;
+      }
+      if (state.measured !== name.textContent) {
+        state.width = name.offsetWidth;
+        state.height = name.offsetHeight;
+        if (state.width > 0) state.measured = name.textContent;
+      }
+      labelPoint.set(...position).project(camera);
+      let opacity = tier === 1 ? shieldT1 : shieldT2;
+      if (opacity > 0.01 && labelPoint.z < 1 && state.width > 0) {
+        const { width, height } = state;
+        const x = ((labelPoint.x + 1) / 2) * size.width;
+        const y = ((1 - labelPoint.y) / 2) * size.height;
+        const left = -width / 2;
+        const top = -height / 2;
+        const outOfFrame =
+          x + left < 24 ||
+          x + left + width > size.width - 24 ||
+          y + top < 24 ||
+          y + top + height > size.height - 24;
+        const area: Box = [x + left - 4, y + top - 4, x + left + width + 4, y + top + height + 4];
+        const hits = outOfFrame ? 1 : taken.reduce((sum, box) => sum + overlap(area, box), 0);
+        if (hits > 0) {
+          opacity = 0;
+        } else {
+          taken.push([x + left, y + top, x + left + width, y + top + height]);
+          name.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
+        }
+      } else {
+        opacity = 0;
       }
       anchor.style.opacity = opacity.toFixed(2);
       anchor.style.visibility = opacity < 0.01 ? 'hidden' : 'visible';
@@ -2727,6 +3072,28 @@ function MapLabels({ timeOfDay, locale }: { timeOfDay: TimeOfDay; locale: Locale
           </Html>
         );
       })}
+
+      {SHIELD_POSITIONS.map(({ id, kind, code, label, position }, index) => (
+        <Html key={id} position={position} wrapperClass="pointer-events-none" pointerEvents="none" zIndexRange={[3, 0]}>
+          <div
+            ref={(element) => {
+              shieldStates.current[index].anchor = element;
+            }}
+            className="pointer-events-none relative size-0 select-none"
+            style={{ opacity: 0, visibility: 'hidden', transition: 'opacity 160ms' }}
+          >
+            <div
+              ref={(element) => {
+                shieldStates.current[index].name = element;
+              }}
+              className={`absolute top-0 left-0 flex items-center gap-1 rounded-md px-1.5 py-px text-[9.5px] leading-[13px] font-bold whitespace-nowrap shadow-sm ring-1 ${SHIELD_BADGE_STYLE[kind]}`}
+            >
+              <span className="font-extrabold tracking-tight opacity-90">{code}</span>
+              <span>{label[locale]}</span>
+            </div>
+          </div>
+        </Html>
+      ))}
     </>
   );
 }
@@ -2741,6 +3108,7 @@ export function DioramaWorld({
   activeWeather = null,
   locale,
   showLabels = true,
+  roadLayers = DEFAULT_ROAD_LAYERS,
   pickMode,
   onPickLocation,
 }: DioramaWorldProps) {
@@ -2814,7 +3182,12 @@ export function DioramaWorld({
       />
 
       <InlandWater timeOfDay={timeOfDay} activeWeather={activeWeather} />
-      <Network timeOfDay={timeOfDay} activeWeather={activeWeather} lit={lit} />
+      <Network
+        timeOfDay={timeOfDay}
+        activeWeather={activeWeather}
+        lit={lit}
+        roadLayers={roadLayers}
+      />
 
       {TREE_GROUPS.map(({ geometry, items, shades }, index) => (
         <Scatter key={index} geometry={geometry} items={items} material={TREE_MATERIAL} shades={shades} />
@@ -2826,7 +3199,7 @@ export function DioramaWorld({
         </group>
       ))}
 
-      {showLabels && <MapLabels timeOfDay={timeOfDay} locale={locale} />}
+      {showLabels && <MapLabels timeOfDay={timeOfDay} locale={locale} roadLayers={roadLayers} />}
     </group>
   );
 }

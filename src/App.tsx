@@ -3,11 +3,14 @@ import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { _roots, addAfterEffect } from '@react-three/fiber';
 import { KyushuScene } from './components/scene/KyushuScene';
+import { DEFAULT_ROAD_LAYERS } from './components/scene/DioramaWorld';
+import type { RoadLayerVisibility } from './components/scene/DioramaWorld';
 import { TemplateDialog } from './components/ui/BudgetPanel';
 import { departureTitle, ItemModal } from './components/ui/ItemModal';
 import type { ItemDraft, ItemKind, NewItem } from './components/ui/ItemModal';
 import { ItineraryPanel } from './components/ui/ItineraryPanel';
 import type { ItineraryPanelProps } from './components/ui/ItineraryPanel';
+import { MapLegend } from './components/ui/MapLegend';
 import { SceneToolbar } from './components/ui/SceneToolbar';
 import { StepNavigator } from './components/ui/StepNavigator';
 import { ToastStack } from './components/ui/ToastStack';
@@ -20,6 +23,7 @@ import {
   TRIP_TEMPLATES,
 } from './data/defaultTrip';
 import { AIRPORT_PRESETS, PRESET_LOCATIONS } from './data/presets';
+import type { CorridorKind } from './data/realRoutes';
 import { useLatestCallback } from './hooks/useLatestCallback';
 import { useMediaQuery } from './hooks/useMediaQuery';
 import { useToasts } from './hooks/useToasts';
@@ -429,6 +433,10 @@ export default function App() {
   const [editor, setEditor] = useState<Editor | null>(null);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [showLabels, setShowLabels] = useState(readShowLabels);
+  const [roadLayers, setRoadLayers] = useState<RoadLayerVisibility>(DEFAULT_ROAD_LAYERS);
+  const handleToggleRoadLayer = useCallback((kind: CorridorKind) => {
+    setRoadLayers((prev) => ({ ...prev, [kind]: !prev[kind] }));
+  }, []);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
@@ -1411,6 +1419,7 @@ export default function App() {
             selectedItemId={selectedItemId}
             timeOfDay={timeOfDay}
             showLabels={showLabels}
+            roadLayers={roadLayers}
             weatherMode={weatherMode}
             manualWeather={manualWeather}
             weatherSnapshot={weatherSnapshot}
@@ -1492,6 +1501,9 @@ export default function App() {
 
       {!pickMode && (
         <div className={`${mapArea} ${besidePanel} inset-y-0 z-20`}>
+          {mapMode === '3d' && (
+            <MapLegend roadLayers={roadLayers} onToggleLayer={handleToggleRoadLayer} />
+          )}
           {isTourActive ? (
             <TourControls
               items={items}

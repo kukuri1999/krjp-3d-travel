@@ -3628,6 +3628,1016 @@ function createAmericanVillage(): ModelGeometry {
   return { solid: buildModel(solid), lamps: buildModel(lamps) };
 }
 
+/** Curved wooden footbridge over a garden pond, in warm natural cedar. */
+function gardenBridge(length = 0.34, width = 0.085, lift = 0.075): Part[] {
+  const SEGMENTS = 9;
+  const parts: Part[] = [];
+  const at = (t: number): [number, number] => [(t - 0.5) * length, Math.sin(t * Math.PI) * lift + 0.026];
+  for (let i = 0; i < SEGMENTS; i++) {
+    const [x0, y0] = at(i / SEGMENTS);
+    const [x1, y1] = at((i + 1) / SEGMENTS);
+    const plank = new THREE.BoxGeometry(Math.hypot(x1 - x0, y1 - y0) + 0.005, 0.014, width);
+    plank.rotateZ(Math.atan2(y1 - y0, x1 - x0));
+    plank.translate((x0 + x1) / 2, (y0 + y1) / 2, 0);
+    parts.push(tint(plank, i % 2 ? '#b57948' : '#c68a57'));
+    for (const z of [-width / 2 + 0.004, width / 2 - 0.004]) {
+      parts.push(rod('#82522f', [x0, y0 + 0.042, z], [x1, y1 + 0.042, z], 0.0055));
+      if (i % 2 === 0) parts.push(rod('#82522f', [x0, y0, z], [x0, y0 + 0.048, z], 0.0055));
+    }
+  }
+  return parts;
+}
+
+/** Dark coastal Japanese black pine for seaside temple groves. */
+function coastalPine(x = 0, z = 0, scale = 1): Part[] {
+  return place(
+    [
+      cylinder('#6b4730', [0.028, 0.038, 0.13], 0, 0, 0, 6),
+      cylinder('#286443', [0.05, 0.19, 0.19], 0, 0.09, 0, 8),
+      cylinder('#327850', [0.03, 0.15, 0.18], 0, 0.21, 0, 8, 0.4),
+      cylinder('#3d8b5e', [0, 0.11, 0.18], 0, 0.33, 0, 8, 0.8),
+    ],
+    x,
+    0,
+    z,
+    0,
+    scale,
+  );
+}
+
+/** Itsukushima Floating O-Torii and vermilion shrine corridors in shallow turquoise water. */
+function createItsukushima(): ModelGeometry {
+  const VERMILION = '#e23e28';
+  const DARK_TILE = '#363c48';
+  const GOLD = '#f5c542';
+  const curvedLintel = (y: number, width: number, height: number, depth: number, lift: number, shade: string) => {
+    const geometry = new THREE.BoxGeometry(width, height, depth, 14, 1, 1);
+    const position = geometry.getAttribute('position');
+    for (let i = 0; i < position.count; i++) {
+      const bend = Math.abs(position.getX(i) / (width / 2)) ** 2.3 * lift;
+      position.setY(i, position.getY(i) + bend);
+    }
+    geometry.translate(0, y, 0);
+    geometry.computeVertexNormals();
+    return tint(geometry, shade);
+  };
+  const toriiZ = 0.21;
+  const oTorii: Part[] = [
+    // Two grand main pillars standing in the shallow turquoise bay
+    cylinder('#424852', [0.036, 0.044, 0.05], -0.17, 0, toriiZ, 12),
+    cylinder('#424852', [0.036, 0.044, 0.05], 0.17, 0, toriiZ, 12),
+    rod(VERMILION, [-0.17, 0.03, toriiZ], [-0.15, 0.5, toriiZ], 0.025),
+    rod(VERMILION, [0.17, 0.03, toriiZ], [0.15, 0.5, toriiZ], 0.025),
+    // Iconic Ryobu-torii four side buttress pillars (chigo-bashira) with mini dark tile caps
+    ...[-0.17, 0.17].flatMap((px) =>
+      [-0.085, 0.085].flatMap((dz) => [
+        cylinder('#424852', [0.02, 0.025, 0.035], px, 0, toriiZ + dz, 8),
+        rod(VERMILION, [px, 0.02, toriiZ + dz], [px * 0.96, 0.34, toriiZ + dz * 0.85], 0.014),
+        box(DARK_TILE, [0.045, 0.016, 0.045], px * 0.96, 0.34, toriiZ + dz * 0.85),
+      ]),
+    ),
+    // Cross-braces tying buttresses to main pillars + nuki tie-beam
+    ...[-0.165, 0.165].flatMap((px) => [
+      box(VERMILION, [0.02, 0.022, 0.18], px, 0.16, toriiZ),
+      box(VERMILION, [0.02, 0.022, 0.16], px, 0.29, toriiZ),
+    ]),
+    box(VERMILION, [0.46, 0.03, 0.03], 0, 0.37, toriiZ),
+    // Central gold-framed shrine tablet
+    box('#2b303a', [0.052, 0.082, 0.026], 0, 0.395, toriiZ),
+    box(GOLD, [0.036, 0.064, 0.03], 0, 0.404, toriiZ),
+    // Sweeping curved kasagi lintel + dark slate tile roof cap
+    curvedLintel(0.505, 0.54, 0.036, 0.065, 0.048, VERMILION),
+    curvedLintel(0.542, 0.6, 0.028, 0.088, 0.056, DARK_TILE),
+  ];
+
+  const lanterns = [stoneLantern(-0.4, 0.04), stoneLantern(0.4, 0.04), stoneLantern(-0.42, -0.14), stoneLantern(0.42, -0.14)];
+  const solid: Part[] = [
+    // Subtle island rock/sandbank skirt below water so it sits solidly along the Seto coastline
+    ...crag(
+      [
+        [0.72, -1.6, '#b7ac8f'],
+        [0.64, -0.45, '#c7bc9c'],
+        [0.58, -0.02, '#e2d4b0'],
+        [0.001, -0.005, '#e2d4b0'],
+      ],
+      0,
+      0.04,
+      151,
+      0.04,
+    ),
+    disc('#eadcb8', 0.57, 0.48, 0, 0.004, 0.04),
+    disc('#8ec774', 0.48, 0.22, 0, 0.008, -0.34),
+    ...oTorii,
+    // Raised timber pier & vermilion floating shrine (Haiden + Kairo corridors)
+    box('#7c5034', [0.76, 0.018, 0.24], 0, 0.065, -0.22),
+    box('#7c5034', [0.22, 0.018, 0.16], 0, 0.065, -0.04),
+    ...[-0.34, -0.2, -0.08, 0.08, 0.2, 0.34].flatMap((x) =>
+      [-0.32, -0.12].map((z) => cylinder('#5c3a25', [0.01, 0.012, 0.072], x, 0, z, 6)),
+    ),
+    ...[-0.09, 0.09].map((x) => cylinder('#5c3a25', [0.01, 0.012, 0.072], x, 0, 0.03, 6)),
+    // Red railings along the waterfront platform
+    box(VERMILION, [0.22, 0.022, 0.01], 0, 0.082, 0.04),
+    ...[-0.105, 0.105].map((x) => box(VERMILION, [0.01, 0.022, 0.16], x, 0.082, -0.04)),
+    // Central shrine hall
+    box('#fbf5e8', [0.32, 0.125, 0.18], 0, 0.082, -0.23),
+    ...[-0.17, -0.07, 0.07, 0.17].map((x) => cylinder(VERMILION, [0.012, 0.012, 0.13], x, 0.082, -0.135, 8)),
+    curvedRoof('#4f464c', { base: [0.46, 0.32], top: [0.26, 0.03], height: 0.145, lift: 0.036 }, 0, 0.21, -0.22),
+    box('#332e33', [0.28, 0.02, 0.026], 0, 0.35, -0.22),
+    ...pitchedRoof({ slab: '#4f464c', gable: GOLD }, [0.16, 0.055, 0.11], 0.018, 0, 0.215, -0.08),
+    // Left and right vermilion Kairo corridors
+    ...[-0.29, 0.29].flatMap((x) => [
+      box('#fbf5e8', [0.19, 0.095, 0.11], x, 0.082, -0.24),
+      ...[-0.08, 0, 0.08].map((dx) => cylinder(VERMILION, [0.009, 0.009, 0.1], x + dx, 0.082, -0.165, 6)),
+      ...pitchedRoof({ slab: '#52494f', gable: '#fbf5e8' }, [0.15, 0.052, 0.22], 0.016, x, 0.18, -0.22, Math.PI / 2),
+    ]),
+    ...lanterns.flatMap((l) => l.solid),
+    ...mapleTree(-0.46, -0.34, 0.72),
+    ...mapleTree(0.45, -0.32, 0.68),
+    ...pineTree(-0.22, -0.44, 0.62),
+    ...pineTree(0.24, -0.45, 0.65),
+  ];
+
+  const lamps: Part[] = [
+    ...lanterns.map((l) => l.lamp),
+    box(WINDOW, [0.11, 0.075, 0.01], 0, 0.095, -0.138),
+    ...[-0.29, 0.29].map((x) => box(WINDOW, [0.11, 0.045, 0.01], x, 0.1, -0.182)),
+    ...[-0.14, 0.14].map((x) => ball(LANTERN, 0.02, x, 0.18, -0.12, 1.25)),
+    ...[-0.36, -0.22, 0.22, 0.36].map((x) => ball(LANTERN, 0.015, x, 0.16, -0.155, 1.25)),
+    // Warm spotlights illuminating the O-Torii at night
+    ball('#ffe094', 0.016, -0.16, 0.36, toriiZ + 0.04),
+    ball('#ffe094', 0.016, 0.16, 0.36, toriiZ + 0.04),
+  ];
+
+  const reflections: Part[] = [
+    box('#ff6b45', [0.055, 0.002, 0.14], -0.17, 0.028, toriiZ + 0.1),
+    box('#ff6b45', [0.055, 0.002, 0.14], 0.17, 0.028, toriiZ + 0.1),
+    box('#ffb84d', [0.16, 0.002, 0.08], 0, 0.028, 0.08),
+    box('#ffb84d', [0.04, 0.002, 0.08], -0.34, 0.028, 0.08),
+    box('#ffb84d', [0.04, 0.002, 0.08], 0.34, 0.028, 0.08),
+  ];
+
+  return { solid: buildModel(solid), lamps: buildModel(lamps), reflections: buildModel(reflections) };
+}
+
+/** Five-tier emerald-copper roofed Nagoya Castle keep crowned by twin golden Shachihoko. */
+function createNagoyaCastle(): ModelGeometry {
+  const COPPER = '#45ad8b';
+  const COPPER_DARK = '#348c70';
+  const PLASTER = '#fdfbf3';
+  const GOLD = '#ffd038';
+  const solid: Part[] = [
+    disc('#a5d683', 0.66, 0.6, 0, 0.004, 0),
+    // Tall battered granite ishigaki stone base
+    curvedRoof('#7d838b', { base: [0.96, 0.88], top: [0.68, 0.6], height: 0.27, lift: 0, jitter: 0.18 }, 0, 0, 0),
+    box('#dfd7c5', [0.66, 0.012, 0.58], 0, 0.265, 0),
+    ...[0, 1, 2, 3].map((i) => box('#a8aeb5', [0.15, 0.066 * (i + 1), 0.048], 0.16, 0, 0.49 - i * 0.044)),
+  ];
+  const lamps: Part[] = [];
+  // Five unmistakable tiers stepping gracefully upward
+  const tiers: [width: number, depth: number, height: number][] = [
+    [0.56, 0.48, 0.125],
+    [0.48, 0.41, 0.118],
+    [0.4, 0.34, 0.112],
+    [0.32, 0.27, 0.105],
+    [0.24, 0.2, 0.108],
+  ];
+  let y = 0.275;
+  tiers.forEach(([width, depth, height], index) => {
+    const isTop = index === tiers.length - 1;
+    const next = tiers[index + 1] ?? [0.22, 0.024, 0];
+    solid.push(
+      box(PLASTER, [width, height, depth], 0, y, 0),
+      // Dark timber waist trim beneath the eaves
+      box('#3a424c', [width + 0.008, 0.014, depth + 0.008], 0, y + height - 0.016, 0),
+    );
+    const windows = Math.max(2, 5 - index);
+    for (let i = 0; i < windows; i++) {
+      const wx = (i - (windows - 1) / 2) * (width / (windows + 0.5));
+      const wy = y + height * 0.34;
+      lamps.push(
+        box(WINDOW, [0.032, 0.036, 0.008], wx, wy, depth / 2 + 0.002),
+        box(WINDOW, [0.032, 0.036, 0.008], wx, wy, -depth / 2 - 0.002),
+      );
+      if (i < windows - 1) {
+        const wz = (i - (windows - 2) / 2) * (depth / (windows + 0.3));
+        lamps.push(
+          box(WINDOW, [0.008, 0.036, 0.032], width / 2 + 0.002, wy, wz),
+          box(WINDOW, [0.008, 0.036, 0.032], -width / 2 - 0.002, wy, wz),
+        );
+      }
+    }
+    y += height;
+    const eave: [number, number] = [width + 0.15, depth + 0.15];
+    const roofHeight = isTop ? 0.145 : 0.068;
+    solid.push(
+      curvedRoof(PLASTER, { base: eave, top: [next[0], next[1]], height: roofHeight * 0.72, lift: 0.034 }, 0, y - 0.009, 0),
+      curvedRoof(
+        index % 2 === 0 ? COPPER : '#4db894',
+        { base: [eave[0] + 0.012, eave[1] + 0.012], top: [next[0], next[1]], height: roofHeight, lift: 0.04 },
+        0,
+        y,
+        0,
+      ),
+    );
+    if (index < 3) {
+      const gable: Vec3 = [0.19 - index * 0.035, 0.075 - index * 0.01, 0.11];
+      solid.push(
+        ...pitchedRoof({ slab: COPPER, gable: PLASTER }, gable, 0.018, 0, y + 0.01, depth / 2 + 0.005),
+        ...pitchedRoof({ slab: COPPER, gable: PLASTER }, gable, 0.018, 0, y + 0.01, -depth / 2 - 0.005),
+      );
+    }
+    y += isTop ? roofHeight : roofHeight * 0.72;
+  });
+
+  // Roof ridge and prominent twin Golden Shachihoko dolphins curving up on both ends
+  solid.push(
+    box(COPPER_DARK, [0.25, 0.026, 0.034], 0, y - 0.01, 0),
+    ...[1, -1].flatMap((side) => [
+      ball(GOLD, 0.027, side * 0.11, y + 0.028, 0, 1.1),
+      rod(GOLD, [side * 0.11, y + 0.028, 0], [side * 0.155, y + 0.105, 0], 0.014),
+      rod('#ffe478', [side * 0.155, y + 0.105, 0], [side * 0.125, y + 0.15, 0], 0.01),
+      ball('#ffae1f', 0.015, side * 0.122, y + 0.154, 0, 0.75),
+    ]),
+    // Southwest lesser keep (Ko-tenshu) turret connected to the main stone terrace
+    box(PLASTER, [0.15, 0.1, 0.15], -0.26, 0.275, 0.22),
+    curvedRoof(COPPER, { base: [0.23, 0.23], top: [0.1, 0.02], height: 0.075, lift: 0.024 }, -0.26, 0.37, 0.22),
+    ...sakuraTree(-0.56, 0.42, 0.95),
+    ...sakuraTree(0.58, 0.34, 0.9),
+    ...pineTree(0.56, -0.34, 0.85),
+    ...pineTree(-0.56, -0.36, 0.82),
+  );
+  lamps.push(box(WINDOW, [0.04, 0.032, 0.008], -0.26, 0.31, 0.296));
+  return {
+    solid: buildModel(solid),
+    lamps: buildModel(lamps),
+    water: prism('#ffffff', arcBand([0.5, 0.57], [Math.PI * 0.65, Math.PI * 1.45]), 0.014),
+  };
+}
+
+/** Kenroku-en garden with two-legged Kotoji stone lantern, wooden bridge, and Kanazawa Castle lead-tiled turret. */
+function createKenrokuen(): ModelGeometry {
+  const LEAD_TILE = '#dbe4ea';
+  const LEAD_RIDGE = '#f2f6f9';
+  const PLASTER = '#fbfbf6';
+  const [kx, kz] = [-0.34, 0.06];
+  // Iconic two-legged Kotoji-toro straddling the edge of Kasumigaike Pond
+  const kotojiSolid: Part[] = [
+    // Two asymmetric granite legs: left leg on the mossy shore, right leg stepping into the pond
+    rod('#9da4aa', [kx - 0.05, 0.01, kz - 0.02], [kx - 0.014, 0.115, kz], 0.011),
+    rod('#9da4aa', [kx + 0.052, 0.0, kz + 0.02], [kx + 0.014, 0.115, kz], 0.011),
+    cylinder('#b7bec4', [0.038, 0.032, 0.014], kx, 0.112, kz, 6),
+    cylinder('#a5acb2', [0.006, 0.068, 0.036], kx, 0.166, kz, 6),
+    ball('#cfd5da', 0.011, kx, 0.206, kz),
+  ];
+  const kotojiLamp = cylinder('#ffd57a', [0.022, 0.022, 0.04], kx, 0.126, kz, 6);
+
+  // Kanazawa Castle Hishi Yagura white lead-tiled turret on back-right
+  const [cx, cz] = [0.25, -0.2];
+  const castleSolid: Part[] = [
+    curvedRoof('#898f96', { base: [0.46, 0.38], top: [0.36, 0.29], height: 0.12, lift: 0, jitter: 0.16 }, cx, 0, cz),
+    // Lower storey with dark grey namako-kabe wall wainscot
+    box('#4e5660', [0.32, 0.04, 0.24], cx, 0.12, cz),
+    box(PLASTER, [0.32, 0.075, 0.24], cx, 0.16, cz),
+    curvedRoof(LEAD_TILE, { base: [0.44, 0.36], top: [0.26, 0.19], height: 0.055, lift: 0.026 }, cx, 0.232, cz),
+    // Upper storey
+    box(PLASTER, [0.24, 0.095, 0.17], cx, 0.275, cz),
+    curvedRoof(LEAD_TILE, { base: [0.36, 0.28], top: [0.18, 0.025], height: 0.105, lift: 0.032 }, cx, 0.368, cz),
+    box(LEAD_RIDGE, [0.19, 0.016, 0.022], cx, 0.47, cz),
+    ...[-0.095, 0.095].map((dx) => ball(LEAD_RIDGE, 0.014, cx + dx, 0.486, cz)),
+    // Adjacent white castle wall curtain
+    box('#898f96', [0.22, 0.08, 0.08], cx - 0.24, 0, cz - 0.08),
+    box(PLASTER, [0.22, 0.06, 0.05], cx - 0.24, 0.08, cz - 0.08),
+    ...pitchedRoof({ slab: LEAD_TILE, gable: PLASTER }, [0.08, 0.032, 0.24], 0.012, cx - 0.24, 0.14, cz - 0.08, Math.PI / 2),
+  ];
+  const castleLamps: Part[] = [
+    ...[-0.09, 0, 0.09].map((dx) => box(WINDOW, [0.036, 0.032, 0.008], cx + dx, 0.182, cz + 0.122)),
+    ...[-0.055, 0.055].map((dx) => box(WINDOW, [0.038, 0.034, 0.008], cx + dx, 0.305, cz + 0.086)),
+    box(WINDOW, [0.008, 0.034, 0.05], cx - 0.122, 0.305, cz),
+  ];
+
+  // Signature Kenroku-en pine supported by a conical golden-hemp Yukitsuri snow-rope frame
+  const [px, pz] = [-0.28, -0.26];
+  const yukitsuri: Part[] = [
+    ...pineTree(px, pz, 0.88),
+    rod('#b58d52', [px, 0.02, pz], [px, 0.56, pz], 0.006),
+    ...Array.from({ length: 8 }, (_, i) => {
+      const a = (i / 8) * Math.PI * 2;
+      return rod('#e8cf88', [px, 0.54, pz], [px + Math.cos(a) * 0.16, 0.14, pz + Math.sin(a) * 0.16], 0.0028);
+    }),
+  ];
+
+  return {
+    solid: buildModel([
+      disc('#95cc77', 0.62, 0.56, 0, 0.004, 0),
+      ...rockRim(0.33, 0.23, 47, ['#9ba3a8', '#838f86', '#bcc3c6']).map((p) => p.translate(-0.14, 0, 0.12)),
+      ...kotojiSolid,
+      ...place(gardenBridge(0.34, 0.085, 0.072), 0.06, 0, 0.18, -0.58),
+      ...castleSolid,
+      ...yukitsuri,
+      ...mapleTree(0.42, 0.22, 0.72),
+      ...sakuraTree(-0.48, 0.28, 0.62),
+      ...pineTree(0.48, -0.04, 0.65),
+    ]),
+    lamps: buildModel([kotojiLamp, ...castleLamps]),
+  };
+}
+
+/** Bronze seated Kamakura Great Buddha (Daibutsu) on stone pedestal framed by dark coastal pines. */
+function createKamakuraDaibutsu(): ModelGeometry {
+  const BRONZE = '#4e7d6f';
+  const BRONZE_LIGHT = '#5d8e7e';
+  const BRONZE_DARK = '#3d665b';
+  const lanterns = [stoneLantern(-0.22, 0.34), stoneLantern(0.22, 0.34)];
+  const buddha: Part[] = [
+    // Stepped granite pedestal + oxidized bronze lotus base
+    clay('#9ba1a6', [0.5, 0.06, 0.44], 0, 0.01, -0.02),
+    clay('#b2b7bc', [0.42, 0.055, 0.36], 0, 0.065, -0.02),
+    cylinder(BRONZE_DARK, [0.19, 0.215, 0.048], 0, 0.12, -0.02, 16),
+    ...Array.from({ length: 12 }, (_, i) => {
+      const a = (i / 12) * Math.PI * 2;
+      return ball(BRONZE, 0.026, Math.cos(a) * 0.195, 0.142, -0.02 + Math.sin(a) * 0.195, 0.7);
+    }),
+    // Cross-legged lotus knees
+    clay(BRONZE, [0.36, 0.11, 0.25], 0, 0.165, 0.0),
+    ball(BRONZE_LIGHT, 0.085, -0.155, 0.22, 0.02, 0.78),
+    ball(BRONZE_LIGHT, 0.085, 0.155, 0.22, 0.02, 0.78),
+    // Serene broad torso and draped robe
+    cylinder(BRONZE, [0.125, 0.155, 0.27], 0, 0.24, -0.03, 14),
+    ball(BRONZE_LIGHT, 0.088, -0.125, 0.45, -0.03, 0.85),
+    ball(BRONZE_LIGHT, 0.088, 0.125, 0.45, -0.03, 0.85),
+    // Diagonal kesa robe fold across chest
+    rod(BRONZE_DARK, [-0.11, 0.48, 0.075], [0.11, 0.28, 0.095], 0.026),
+    // Upper arms & hands resting gently in meditation (dhyana mudra) in the lap
+    rod(BRONZE, [-0.15, 0.43, -0.02], [-0.16, 0.28, 0.05], 0.04),
+    rod(BRONZE, [0.15, 0.43, -0.02], [0.16, 0.28, 0.05], 0.04),
+    rod(BRONZE_LIGHT, [-0.15, 0.27, 0.06], [-0.03, 0.265, 0.115], 0.032),
+    rod(BRONZE_LIGHT, [0.15, 0.27, 0.06], [0.03, 0.265, 0.115], 0.032),
+    ball(BRONZE_LIGHT, 0.036, 0, 0.272, 0.118, 0.75),
+    // Neck, calm head, elongated earlobes, forehead urna, and spiral hairtop (ushnisha)
+    cylinder(BRONZE, [0.052, 0.062, 0.06], 0, 0.49, -0.02, 12),
+    ball(BRONZE_LIGHT, 0.095, 0, 0.605, -0.01, 1.12),
+    ball(BRONZE_DARK, 0.094, 0, 0.64, -0.025, 0.86),
+    ball(BRONZE_DARK, 0.045, 0, 0.72, -0.02, 0.82),
+    ...[-0.095, 0.095].map((x) => ball(BRONZE, 0.022, x, 0.59, -0.01, 1.8)),
+    ball('#d9c27a', 0.011, 0, 0.62, 0.082),
+  ];
+
+  return {
+    solid: buildModel([
+      disc('#89be70', 0.6, 0.56, 0, 0.002, 0),
+      disc('#dfd5be', 0.5, 0.46, 0, 0.008, 0.03),
+      // Stone approach steps & bronze incense cauldron (koro)
+      box('#cbc4b2', [0.22, 0.012, 0.22], 0, 0.008, 0.34),
+      cylinder('#465252', [0.048, 0.035, 0.055], 0, 0.02, 0.28, 12),
+      box('#d6d0c0', [0.055, 0.008, 0.055], 0, 0.075, 0.28),
+      ...buddha,
+      ...lanterns.flatMap((l) => l.solid),
+      // Semi-circle of dark coastal Kamakura pines framing the Daibutsu
+      ...coastalPine(-0.44, -0.22, 0.92),
+      ...coastalPine(-0.24, -0.38, 1.02),
+      ...coastalPine(0.02, -0.44, 0.96),
+      ...coastalPine(0.28, -0.36, 0.98),
+      ...coastalPine(0.45, -0.18, 0.88),
+      ...coastalPine(-0.46, 0.12, 0.72),
+      ...sakuraTree(0.42, 0.18, 0.66),
+    ]),
+    lamps: buildModel([...lanterns.map((l) => l.lamp), ball('#ffcf70', 0.016, 0, 0.085, 0.28)]),
+  };
+}
+
+/** Nagasaki Glover Garden: hillside colonial-style white mansion with pitched slate roof, veranda, and harbor lantern. */
+function createGloverGarden(): ModelGeometry {
+  const WHITE = '#faf7ef';
+  const SLATE = '#445163';
+  const SHUTTER = '#699f84';
+  const BRICK = '#b85842';
+  const TERRACE_Y = 0.09;
+
+  // Vintage black-iron Nagasaki harbor gas lantern at the overlook (+z)
+  const [lx, lz] = [0.26, 0.36];
+  const harborLanternSolid: Part[] = [
+    cylinder('#2b333d', [0.016, 0.024, 0.032], lx, 0.01, lz, 8),
+    cylinder('#2b333d', [0.007, 0.01, 0.17], lx, 0.04, lz, 8),
+    cylinder('#2b333d', [0.016, 0.022, 0.008], lx, 0.205, lz, 8),
+    cylinder('#2b333d', [0.004, 0.028, 0.022], lx, 0.252, lz, 8),
+  ];
+  const harborLanternLamp = cylinder('#ffd074', [0.022, 0.016, 0.042], lx, 0.212, lz, 8);
+
+  const solid: Part[] = [
+    // Hillside lawn & stone retaining terrace
+    disc('#96cc75', 0.62, 0.56, 0, 0.004, 0),
+    clay('#a4a9ae', [0.88, TERRACE_Y, 0.56], 0, 0, -0.14),
+    box('#8ec56e', [0.82, 0.012, 0.5], 0, TERRACE_Y, -0.14),
+    // Cobblestone garden steps climbing the slope
+    ...[0, 1, 2, 3].map((i) => box('#c8c3b8', [0.15, 0.024 * (i + 1), 0.044], -0.06, 0, 0.28 - i * 0.042)),
+    box('#dcd4c2', [0.16, 0.012, 0.16], -0.06, 0.006, 0.38),
+    // Former Glover House: wrap-around timber veranda + main colonial white wings
+    clay('#b8895c', [0.64, 0.024, 0.42], 0, TERRACE_Y + 0.005, -0.15),
+    clay(WHITE, [0.5, 0.18, 0.28], 0, TERRACE_Y + 0.025, -0.16),
+    clay(WHITE, [0.22, 0.18, 0.22], -0.16, TERRACE_Y + 0.025, -0.04),
+    // Colonnaded white veranda pillars & balustrade along the front & sides
+    ...[-0.3, -0.18, -0.06, 0.06, 0.18, 0.3].map((x) => cylinder('#ffffff', [0.009, 0.009, 0.165], x, TERRACE_Y + 0.025, 0.045, 8)),
+    ...[-0.3, 0.3].flatMap((x) => [-0.26, -0.1, 0.045].map((z) => cylinder('#ffffff', [0.009, 0.009, 0.165], x, TERRACE_Y + 0.025, z, 8))),
+    box('#ffffff', [0.62, 0.01, 0.008], 0, TERRACE_Y + 0.075, 0.045),
+    ...[-0.3, 0.3].map((x) => box('#ffffff', [0.008, 0.01, 0.38], x, TERRACE_Y + 0.075, -0.15)),
+    // Steep pitched colonial slate roofs (main ridge + intersecting front wing gable)
+    ...pitchedRoof({ slab: SLATE, gable: WHITE }, [0.42, 0.17, 0.62], 0.045, 0, TERRACE_Y + 0.2, -0.15, Math.PI / 2),
+    ...pitchedRoof({ slab: SLATE, gable: WHITE }, [0.26, 0.14, 0.28], 0.035, -0.16, TERRACE_Y + 0.2, -0.02),
+    // Brick chimneys with white caps
+    box(BRICK, [0.055, 0.16, 0.055], 0.14, TERRACE_Y + 0.27, -0.22),
+    box('#f2eadc', [0.07, 0.018, 0.07], 0.14, TERRACE_Y + 0.425, -0.22),
+    box(BRICK, [0.048, 0.13, 0.048], -0.2, TERRACE_Y + 0.26, -0.12),
+    box('#f2eadc', [0.062, 0.016, 0.062], -0.2, TERRACE_Y + 0.385, -0.12),
+    // Pale green colonial louvered shutters flanking the windows
+    ...[-0.16, -0.04, 0.08, 0.19].flatMap((x) => [
+      box(SHUTTER, [0.016, 0.08, 0.01], x - 0.03, TERRACE_Y + 0.07, -0.018),
+      box(SHUTTER, [0.016, 0.08, 0.01], x + 0.03, TERRACE_Y + 0.07, -0.018),
+    ]),
+    // Formal Victorian flower garden beds & tiny circular harbor-view fountain
+    cylinder('#d2d6da', [0.082, 0.092, 0.028], -0.28, 0.006, 0.32, 16),
+    cylinder('#e4e8ec', [0.016, 0.024, 0.065], -0.28, 0.02, 0.32, 10),
+    ...[-0.36, -0.28, -0.2, 0.06, 0.14, 0.22].map((x, i) =>
+      ball(['#7ca7f0', '#ff8fb0', '#ffd45e'][i % 3], 0.024, x, 0.024, 0.22 + (i % 2) * 0.04, 0.8),
+    ),
+    ...harborLanternSolid,
+    ...roundTree(-0.46, -0.24, 0.72),
+    ...roundTree(0.46, -0.26, 0.76),
+    ...palmTree(0.46, 0.18, 0.75),
+    ...sakuraTree(-0.46, 0.12, 0.62),
+  ];
+
+  const lamps: Part[] = [
+    harborLanternLamp,
+    ...[-0.04, 0.08, 0.19].map((x) => box(WINDOW, [0.044, 0.078, 0.01], x, TERRACE_Y + 0.07, -0.016)),
+    box(WINDOW, [0.055, 0.078, 0.01], -0.16, TERRACE_Y + 0.07, 0.072),
+    ...[-0.22, -0.08].map((z) => box(WINDOW, [0.01, 0.072, 0.05], 0.252, TERRACE_Y + 0.07, z)),
+    ball('#ffd98a', 0.014, -0.16, TERRACE_Y + 0.165, 0.055),
+    ball('#ffd98a', 0.014, 0.12, TERRACE_Y + 0.165, 0.055),
+  ];
+
+  return {
+    solid: buildModel(solid),
+    lamps: buildModel(lamps),
+    water: disc('#ffffff', 0.068, 0.068, -0.28, 0.035, 0.32),
+  };
+}
+
+const KOBE_TOWER_TOP = 1.62;
+
+/** Kobe Port Tower (red hourglass hyperboloid lattice at origin for Beacon) + white wave-roofed Maritime Museum. */
+function createKobePortTower(): ModelGeometry {
+  const CRIMSON = '#e03228';
+  const STEEL_WHITE = '#f6f9fc';
+  // True ruled hyperboloid lattice: two counter-twisting families of 14 straight pipes pinch to an hourglass waist
+  const STRUTS = 14;
+  const TWIST = 1.38;
+  const R_BOT = 0.15;
+  const R_TOP = 0.122;
+  const Y_BOT = 0.09;
+  const Y_TOP = 1.14;
+  const ringPt = (radius: number, y: number, angle: number): Vec3 => [Math.cos(angle) * radius, y, Math.sin(angle) * radius];
+
+  const towerGlow: Part[] = [
+    // Inner crimson structural core shaft
+    cylinder('#b8241d', [0.042, 0.056, Y_TOP - Y_BOT], 0, Y_BOT, 0, 14),
+    // Ruled hyperboloid hourglass pipes
+    ...Array.from({ length: STRUTS }, (_, i) => {
+      const a = (i / STRUTS) * Math.PI * 2;
+      return [
+        rod(CRIMSON, ringPt(R_BOT, Y_BOT, a), ringPt(R_TOP, Y_TOP, a + TWIST), 0.0062),
+        rod('#f04538', ringPt(R_BOT, Y_BOT, a), ringPt(R_TOP, Y_TOP, a - TWIST), 0.0062),
+      ];
+    }).flat(),
+    // Horizontal steel collar rings along the waist & decks
+    ...[0.15, 0.42, 0.64, 0.88, 1.13].map((y) => {
+      const t = (y - Y_BOT) / (Y_TOP - Y_BOT);
+      const x1 = R_BOT * (1 - t) + R_TOP * Math.cos(TWIST) * t;
+      const z1 = R_TOP * Math.sin(TWIST) * t;
+      const r = Math.hypot(x1, z1) + 0.004;
+      return tint(new THREE.TorusGeometry(r, 0.0055, 6, 28).rotateX(Math.PI / 2).translate(0, y, 0), CRIMSON);
+    }),
+    // Multi-tiered circular observation drum at top of hourglass
+    cylinder(CRIMSON, [0.155, 0.124, 0.045], 0, 1.14, 0, 22),
+    cylinder('#ffffff', [0.162, 0.162, 0.018], 0, 1.185, 0, 22),
+    cylinder('#ffffff', [0.15, 0.162, 0.022], 0, 1.295, 0, 22),
+    cylinder(CRIMSON, [0.115, 0.145, 0.038], 0, 1.317, 0, 22),
+    cylinder('#ffffff', [0.06, 0.095, 0.032], 0, 1.355, 0, 18),
+    ...bandedMast(1.387, KOBE_TOWER_TOP - 1.387, 4, 0.016),
+  ];
+
+  // Kobe Maritime Museum beside the tower (x = 0.36, z = 0.04): iconic criss-crossing white wave/sail space-frame roof
+  const [mx, mz] = [0.36, 0.04];
+  const waveRoof: Part[] = [];
+  const archSpan = (cx: number, cz: number, span: number, height: number, ry: number): Part[] => {
+    const STEPS = 10;
+    const pts = Array.from({ length: STEPS + 1 }, (_, i): Vec3 => {
+      const t = i / STEPS;
+      const u = (t - 0.5) * span;
+      return [u, Math.sin(t * Math.PI) * height + 0.03, 0];
+    });
+    const segs = pts.slice(1).map((p, i) => rod(STEEL_WHITE, pts[i], p, 0.0075));
+    return place(segs, cx, 0, cz, ry);
+  };
+  // Sweeping twin parabolic wave arches + cross-ribs forming the dramatic Maritime Museum sail roof
+  waveRoof.push(
+    ...archSpan(mx, mz - 0.13, 0.44, 0.31, 0),
+    ...archSpan(mx, mz + 0.13, 0.44, 0.31, 0),
+    ...archSpan(mx, mz, 0.48, 0.36, 0.22),
+    ...archSpan(mx, mz, 0.48, 0.36, -0.22),
+    ...archSpan(mx - 0.14, mz, 0.3, 0.24, Math.PI / 2),
+    ...archSpan(mx + 0.14, mz, 0.3, 0.24, Math.PI / 2),
+    ...archSpan(mx, mz, 0.32, 0.33, Math.PI / 2),
+  );
+  // Crisp white wave-membrane sail ribs linking the arches
+  for (let i = -3; i <= 3; i++) {
+    const u = i * 0.062;
+    const h = Math.cos((u / 0.24) * (Math.PI / 2)) * 0.32 + 0.04;
+    waveRoof.push(rod('#e3edf5', [mx + u, h, mz - 0.12], [mx + u, h, mz + 0.12], 0.0045));
+  }
+
+  const solid: Part[] = [
+    // Meriken Park concrete waterfront plaza & seawall
+    box('#8f99a3', [1.18, 0.85, 0.84], 0.14, -0.84, 0.02),
+    clay('#dce2e7', [1.2, 0.034, 0.86], 0.14, 0, 0.02),
+    disc('#99cf7e', 0.24, 0.2, -0.28, 0.034, 0.16),
+    // Port Tower circular base pavilion
+    cylinder('#f2f5f7', [0.17, 0.185, 0.065], 0, 0.032, 0, 22),
+    cylinder(CRIMSON, [0.175, 0.175, 0.015], 0, 0.095, 0, 22),
+    // Maritime Museum plinth & white wave space-frame roof
+    clay('#cfd8e0', [0.44, 0.03, 0.3], mx, 0.032, mz),
+    ...waveRoof,
+    // Small red waterfront monument & coastal palms
+    box('#e03228', [0.16, 0.042, 0.014], 0.06, 0.034, 0.36),
+    ...palmTree(-0.34, 0.22, 0.62),
+    ...palmTree(-0.28, -0.26, 0.58),
+    ...roundTree(0.64, -0.24, 0.52),
+  ];
+
+  const glass: Part[] = [clay('#284d73', [0.34, 0.135, 0.21], mx, 0.055, mz)];
+
+  const lamps: Part[] = [
+    // Glowing Port Tower observation gallery ring
+    cylinder('#fff1bd', [0.156, 0.156, 0.095], 0, 1.202, 0, 22),
+    cylinder('#ffe6a0', [0.158, 0.158, 0.035], 0, 0.048, 0, 22),
+    // Warm museum pavilion glow & waterfront promenade bollards
+    box('#a8e2ff', [0.28, 0.05, 0.01], mx, 0.09, mz + 0.106),
+    box('#a8e2ff', [0.28, 0.05, 0.01], mx, 0.09, mz - 0.106),
+    ...[-0.32, -0.1, 0.14, 0.38, 0.6].map((x) => ball('#ffe094', 0.012, x, 0.062, 0.4)),
+  ];
+
+  return {
+    solid: buildModel(solid),
+    glow: buildModel(towerGlow),
+    glass: buildModel(glass),
+    lamps: buildModel(lamps),
+  };
+}
+
+const COSMO_CLOCK: { center: Vec3; radius: number; gondolas: number } = {
+  center: [0.22, 0.54, 0.14],
+  radius: 0.36,
+  gondolas: 16,
+};
+
+/** Glowing neon Ferris wheel of Yokohama's Cosmo Clock 21. */
+function createCosmoClockWheel(): ModelGeometry {
+  const { radius, gondolas } = COSMO_CLOCK;
+  const solid: Part[] = [cylinder('#e6edf2', [0.052, 0.052, 0.095], 0, -0.0475, 0, 18).rotateX(Math.PI / 2)];
+  const lamps: Part[] = [];
+  const at = (angle: number, reach: number, z: number): Vec3 => [Math.cos(angle) * reach, Math.sin(angle) * reach, z];
+  for (const z of [-0.032, 0.032]) {
+    solid.push(
+      tint(new THREE.TorusGeometry(radius, 0.0075, 6, 48).translate(0, 0, z), '#ffffff'),
+      tint(new THREE.TorusGeometry(radius * 0.64, 0.0045, 6, 36).translate(0, 0, z), '#d6e6f2'),
+    );
+    for (let i = 0; i < gondolas; i++) {
+      const angle = (i / gondolas) * Math.PI * 2;
+      solid.push(rod('#eaf2f8', [0, 0, z], at(angle, radius, z), 0.0038));
+    }
+  }
+  for (let i = 0; i < gondolas; i++) {
+    const angle = (i / gondolas) * Math.PI * 2;
+    solid.push(rod('#ffffff', at(angle, radius, -0.032), at(angle, radius, 0.032), 0.0048));
+  }
+  // Luminous cyan/emerald/magenta rim lights + iconic digital clock hub
+  const RIM_LIGHTS = 40;
+  for (let i = 0; i < RIM_LIGHTS; i++) {
+    const a = (i / RIM_LIGHTS) * Math.PI * 2;
+    const color = ['#3ce6d8', '#6fb8ff', '#ff70b8', '#ffe066'][i % 4];
+    lamps.push(ball(color, 0.009, ...at(a, radius + 0.005, 0.042)));
+    lamps.push(ball(color, 0.009, ...at(a, radius + 0.005, -0.042)));
+    if (i % 4 === 0) lamps.push(ball('#7cf7e4', 0.0075, ...at(a, radius * 0.64, 0.04)));
+  }
+  lamps.push(
+    cylinder('#263240', [0.046, 0.046, 0.016], 0, -0.008, 0, 16).rotateX(Math.PI / 2).translate(0, 0, 0.045),
+    box('#4bf5d0', [0.056, 0.022, 0.008], 0, -0.011, 0.054),
+  );
+  return { solid: buildModel(solid), lamps: buildModel(lamps) };
+}
+
+const COSMO_CLOCK_MODEL = createCosmoClockWheel();
+
+/** Yokohama Minato Mirai: stepped Landmark Tower, crescent Sail Hotel, and Cosmo Clock 21 base. */
+function createYokohama(): ModelGeometry {
+  const [hubX, hubY, hubZ] = COSMO_CLOCK.center;
+  const [lx, lz] = [-0.28, -0.14];
+  const solid: Part[] = [
+    // Bayfront concrete promenade & seawall
+    box('#96a0a8', [1.22, 0.75, 0.88], 0, -0.74, 0),
+    clay('#dce3e8', [1.24, 0.03, 0.9], 0, 0, 0),
+    // Yokohama Landmark Tower: stepped/tapered square skyscraper with crisp white corner piers
+    clay('#e2e7ec', [0.38, 0.09, 0.36], lx, 0.028, lz),
+    ...[
+      [0.11, 0.27, 0.34],
+      [0.45, 0.245, 0.36],
+      [0.81, 0.22, 0.38],
+      [1.19, 0.195, 0.34],
+    ].flatMap(([baseY, w, h]) => [
+      clay('#edf2f7', [w, h, w], lx, baseY, lz),
+      ...[-1, 1].flatMap((sx) =>
+        [-1, 1].map((sz) => box('#ffffff', [0.024, h + 0.01, 0.024], lx + (sx * w) / 2, baseY, lz + (sz * w) / 2)),
+      ),
+    ]),
+    // Distinctive split crown cutout atop Landmark Tower
+    box('#f5f8fb', [0.195, 0.07, 0.045], lx, 1.53, lz - 0.072),
+    box('#f5f8fb', [0.195, 0.07, 0.045], lx, 1.53, lz + 0.072),
+    box('#d6dfe6', [0.16, 0.025, 0.12], lx, 1.53, lz),
+    // Yokohama Grand InterContinental "Sail" Hotel silhouette on the bay
+    loft('#ffffff', [
+      [0.03, 0.12, 0.065, 0.36],
+      [0.24, 0.11, 0.058, 0.35],
+      [0.48, 0.085, 0.045, 0.34],
+      [0.68, 0.04, 0.024, 0.33],
+      [0.74, 0.01, 0.012, 0.32],
+    ]).translate(0, 0, -0.24),
+    // Cosmo Clock 21 waterfront pad & A-frame steel legs
+    clay('#edf2f5', [0.42, 0.035, 0.22], hubX, 0.028, hubZ),
+    ...[-0.072, 0.072].flatMap((dz) =>
+      [-0.17, 0.17].map((dx) => rod('#ffffff', [hubX + dx, 0.04, hubZ + dz * 1.25], [hubX, hubY, hubZ + dz * 0.85], 0.012)),
+    ),
+    rod('#cfd8e0', [hubX, hubY, hubZ - 0.072], [hubX, hubY, hubZ + 0.072], 0.014),
+    ...[-0.088, 0.088].map((dz) => rod('#d9e6f0', [hubX - 0.095, 0.24, hubZ + dz * 0.95], [hubX + 0.095, 0.24, hubZ + dz * 0.95], 0.0065)),
+    ...roundTree(-0.5, 0.22, 0.5),
+    ...roundTree(-0.04, -0.34, 0.48),
+  ];
+
+  const glass: Part[] = [
+    box('#a8cce6', [0.22, 1.38, 0.22], lx, 0.12, lz),
+    box('#a8cce6', [0.15, 0.56, 0.075], 0.34, 0.06, -0.24),
+  ];
+
+  const lamps: Part[] = [
+    // Landmark Tower sky-garden observation band & luminous floor strips
+    box('#fff1b8', [0.204, 0.042, 0.204], lx, 1.44, lz),
+    ...[0.24, 0.52, 0.78, 1.04, 1.28].map((y) => box(WINDOW, [0.25 - y * 0.04, 0.022, 0.25 - y * 0.04], lx, y, lz)),
+    ball('#ff5b45', 0.015, lx - 0.08, 1.615, lz - 0.07),
+    ball('#ff5b45', 0.015, lx + 0.08, 1.615, lz + 0.07),
+    // Sail hotel warm bands + bayfront promenade lamps
+    ...[0.16, 0.32, 0.48].map((y) => box(WINDOW, [0.14 - y * 0.1, 0.024, 0.088 - y * 0.06], 0.345, y, -0.24)),
+    ...[-0.46, -0.22, 0.04, 0.46].map((x) => ball('#ffe3a0', 0.012, x, 0.065, 0.38)),
+  ];
+
+  return {
+    solid: buildModel(solid),
+    glass: buildModel(glass),
+    lamps: buildModel(lamps),
+    water: box('#ffffff', [1.16, 0.014, 0.12], 0, 0.022, 0.38),
+  };
+}
+
+/** Busan International Port: 3 red-and-white STS container gantry cranes + stacked shipping containers on a quay. */
+function createBusanPort(): ModelGeometry {
+  const CRANE_RED = '#df3d2c';
+  const CRANE_WHITE = '#f6f8fa';
+  const solid: Part[] = [
+    // Deep seawall foundation & concrete container quay
+    box('#8d959e', [1.24, 1.35, 0.88], 0, -1.33, 0),
+    clay('#cdd3d9', [1.26, 0.045, 0.9], 0, 0, 0),
+    // Yellow crane rails & dark dock bumper fenders along the waterfront (+z)
+    box('#e8b836', [1.18, 0.008, 0.014], 0, 0.044, 0.36),
+    box('#e8b836', [1.18, 0.008, 0.014], 0, 0.044, 0.06),
+    ...[-0.48, -0.24, 0, 0.24, 0.48].map((x) => box('#32373e', [0.06, 0.045, 0.025], x, 0.005, 0.455)),
+  ];
+  const lamps: Part[] = [];
+
+  // 3 red-and-white STS container gantry cranes lined up along the berth
+  const gantryCrane = (cx: number, hasCargo: boolean) => {
+    const legHalfX = 0.068;
+    const zFront = 0.36;
+    const zBack = 0.06;
+    const boomY = 0.44;
+    const apexY = 0.68;
+    // Portal legs & sill beams
+    for (const sx of [-1, 1]) {
+      solid.push(
+        box(CRANE_RED, [0.022, 0.032, 0.34], cx + sx * legHalfX, 0.046, (zFront + zBack) / 2),
+        rod(CRANE_RED, [cx + sx * legHalfX, 0.06, zFront], [cx + sx * legHalfX * 0.78, apexY, zFront - 0.04], 0.012),
+        rod(CRANE_WHITE, [cx + sx * legHalfX, 0.06, zBack], [cx + sx * legHalfX * 0.78, apexY, zBack + 0.04], 0.012),
+        rod(CRANE_WHITE, [cx + sx * legHalfX, 0.06, zFront], [cx + sx * legHalfX * 0.86, boomY, zBack + 0.02], 0.0075),
+        rod(CRANE_RED, [cx + sx * legHalfX, 0.06, zBack], [cx + sx * legHalfX * 0.86, boomY, zFront - 0.02], 0.0075),
+      );
+    }
+    // High cross-beams, machinery house, long cantilevered ocean boom (+z) & back-reach (-z)
+    solid.push(
+      box(CRANE_WHITE, [legHalfX * 2.1, 0.026, 0.026], cx, 0.24, zFront - 0.015),
+      box(CRANE_WHITE, [legHalfX * 2.1, 0.026, 0.026], cx, 0.24, zBack + 0.015),
+      box(CRANE_RED, [legHalfX * 1.7, 0.028, 0.04], cx, apexY - 0.01, (zFront + zBack) / 2),
+      // Twin boom girders extending far out over the harbor
+      ...[-0.036, 0.036].map((dx) => box(CRANE_RED, [0.016, 0.024, 0.86], cx + dx, boomY, 0.28)),
+      box(CRANE_WHITE, [0.09, 0.052, 0.14], cx, boomY + 0.022, 0.18),
+      // Diagonal stay cables from apex to ocean boom tip & rear back-reach
+      ...[-0.04, 0.04].flatMap((dx) => [
+        rod('#e6edf2', [cx + dx, apexY, 0.22], [cx + dx, boomY + 0.02, 0.68], 0.0045),
+        rod('#e6edf2', [cx + dx, apexY, 0.2], [cx + dx, boomY + 0.02, -0.12], 0.0045),
+      ]),
+      // Trolley & spreader cab below the boom
+      box('#f4c436', [0.056, 0.026, 0.06], cx, boomY - 0.024, hasCargo ? 0.52 : 0.42),
+    );
+    if (hasCargo) {
+      solid.push(
+        ...[-0.02, 0.02].map((dx) => rod('#4a5562', [cx + dx, boomY - 0.024, 0.52], [cx + dx, 0.22, 0.52], 0.0025)),
+        box('#249c94', [0.068, 0.044, 0.14], cx, 0.175, 0.52),
+      );
+    }
+    // Crane aviation beacon & dock floodlights
+    lamps.push(
+      ball('#ff523b', 0.012, cx, apexY + 0.026, 0.21),
+      ball('#ffe49e', 0.011, cx, boomY - 0.008, 0.62),
+      ball('#ffe49e', 0.011, cx, boomY - 0.008, 0.22),
+    );
+  };
+  gantryCrane(-0.36, false);
+  gantryCrane(0, true);
+  gantryCrane(0.36, false);
+
+  // Neat stacks of red/blue/teal/amber shipping containers in the port yard
+  const CONTAINER_PALETTE = ['#d94638', '#2e74c4', '#249c94', '#ea9c2b', '#3a9461', '#c73a2d', '#3a86d6'];
+  const containerStack = (x: number, z: number, tiers: number, seed: number) => {
+    for (let t = 0; t < tiers; t++) {
+      const color = CONTAINER_PALETTE[(seed + t * 2) % CONTAINER_PALETTE.length];
+      solid.push(box(color, [0.135, 0.046, 0.058], x, 0.045 + t * 0.047, z));
+    }
+  };
+  const yardCols = [-0.46, -0.29, -0.12, 0.05, 0.22, 0.39];
+  const heightsRow1 = [2, 3, 2, 1, 3, 2];
+  const heightsRow2 = [1, 2, 3, 2, 2, 3];
+  yardCols.forEach((x, i) => {
+    containerStack(x, -0.13, heightsRow1[i], i * 3 + 1);
+    containerStack(x, -0.22, heightsRow2[i], i * 5 + 2);
+    if (i > 0) containerStack(x, -0.34, (i % 2) + 1, i * 2 + 4);
+  });
+
+  // Port terminal office & tall yard floodlight mast
+  solid.push(
+    clay('#eef3f7', [0.16, 0.095, 0.11], -0.49, 0.045, -0.35),
+    box('#2e74c4', [0.17, 0.016, 0.12], -0.49, 0.14, -0.35),
+    cylinder('#a8b3bd', [0.006, 0.01, 0.36], 0.54, 0.045, -0.34, 8),
+    box('#dce3e8', [0.055, 0.014, 0.018], 0.54, 0.4, -0.34),
+  );
+  lamps.push(
+    box(WINDOW, [0.11, 0.036, 0.008], -0.49, 0.075, -0.294),
+    box('#fff3c4', [0.05, 0.014, 0.022], 0.54, 0.395, -0.34),
+  );
+
+  return { solid: buildModel(solid), lamps: buildModel(lamps) };
+}
+
+/** Biei Blue Pond with slender white silver-birch trunks + stepped Furano purple/gold patchwork flower hills. */
+function createBieiFurano(): ModelGeometry {
+  const solid: Part[] = [
+    disc('#99d176', 0.66, 0.58, 0, 0.004, 0),
+    // Pale mineral-grey stone rim around Shirogane Blue Pond
+    ...rockRim(0.32, 0.23, 63, ['#c8cfd4', '#aeb7be', '#dce2e6']).map((p) => p.translate(-0.2, 0, 0.14)),
+  ];
+
+  // Iconic slender pale-white dead silver-birch trunks rising straight out of the glowing turquoise pond
+  const deadBirches: [x: number, z: number, h: number, lean: number][] = [
+    [-0.32, 0.1, 0.24, 0.04],
+    [-0.24, 0.18, 0.28, -0.05],
+    [-0.14, 0.07, 0.25, 0.06],
+    [-0.08, 0.16, 0.22, -0.03],
+    [-0.2, 0.22, 0.2, 0.04],
+    [-0.28, 0.03, 0.26, -0.04],
+    [-0.16, 0.13, 0.3, 0.02],
+  ];
+  deadBirches.forEach(([bx, bz, h, lean]) => {
+    solid.push(
+      rod('#edf2f5', [bx, 0, bz], [bx + lean * 0.4, h, bz + lean * 0.2], 0.0065),
+      rod('#dce3e8', [bx + lean * 0.25, h * 0.62, bz], [bx + lean * 0.25 + 0.038, h * 0.86, bz + 0.018], 0.0032),
+      rod('#dce3e8', [bx + lean * 0.32, h * 0.72, bz], [bx + lean * 0.32 - 0.034, h * 0.94, bz - 0.016], 0.003),
+    );
+  });
+
+  // Living white-barked Hokkaido silver-birch trees along the pond bank
+  const liveBirch = (x: number, z: number, scale = 1): Part[] =>
+    place(
+      [
+        cylinder('#f2f5f7', [0.014, 0.02, 0.22], 0, 0, 0, 6),
+        ball('#78c768', 0.1, 0, 0.26, 0, 0.9),
+        ball('#92d97b', 0.075, 0.06, 0.23, 0.03, 0.9),
+        ball('#66b55b', 0.07, -0.06, 0.24, -0.02, 0.9),
+      ],
+      x,
+      0,
+      z,
+      0,
+      scale,
+    );
+
+  // Stepped Furano patchwork lavender & golden flower hillside rising on the back-right
+  const ribbons: { z: number; y: number; width: number; color: string; tuft: string }[] = [
+    { z: 0.28, y: 0.025, width: 0.42, color: '#83ca64', tuft: '#a4de7e' },
+    { z: 0.16, y: 0.055, width: 0.48, color: '#9c6ae8', tuft: '#b78cf7' },
+    { z: 0.04, y: 0.095, width: 0.56, color: '#7142c4', tuft: '#8d5ee0' },
+    { z: -0.08, y: 0.14, width: 0.66, color: '#f6c83b', tuft: '#ffe06e' },
+    { z: -0.2, y: 0.185, width: 0.72, color: '#8654d8', tuft: '#a676f2' },
+    { z: -0.32, y: 0.23, width: 0.64, color: '#f07c64', tuft: '#ffa28c' },
+    { z: -0.42, y: 0.265, width: 0.48, color: '#6b3ec0', tuft: '#8e62df' },
+  ];
+  ribbons.forEach(({ z, y, width, color, tuft }, row) => {
+    const cx = 0.24 - row * 0.035;
+    solid.push(clay(color, [width, y, 0.135], cx, 0, z, -0.12));
+    // Flower-row ridges along each patchwork strip
+    for (let i = -3; i <= 3; i++) {
+      const fx = cx + i * (width / 8);
+      solid.push(ball(tuft, 0.022, fx, y + 0.008, z + (i % 2) * 0.015, 0.55));
+    }
+  });
+
+  // Charming red-roofed Biei hill barn perched near the crest
+  const [hx, hy, hz] = [0.12, 0.23, -0.3];
+  solid.push(
+    clay('#fbf7ee', [0.16, 0.095, 0.12], hx, hy, hz, -0.12),
+    ...pitchedRoof({ slab: '#d9483b', gable: '#fbf7ee' }, [0.13, 0.075, 0.16], 0.02, hx, hy + 0.092, hz, Math.PI / 2 - 0.12),
+    ...liveBirch(-0.46, -0.04, 0.78),
+    ...liveBirch(-0.38, -0.24, 0.85),
+    ...liveBirch(-0.14, -0.18, 0.7),
+    ...pineTree(-0.5, 0.2, 0.65),
+    ...pineTree(0.46, -0.26, 0.65),
+    ...pineTree(0.5, 0.04, 0.58),
+  );
+
+  const lamps: Part[] = [
+    box(WINDOW, [0.048, 0.042, 0.01], hx + 0.01, hy + 0.032, hz + 0.062, -0.12),
+    box(WINDOW, [0.01, 0.042, 0.042], hx - 0.082, hy + 0.032, hz, -0.12),
+  ];
+
+  return { solid: buildModel(solid), lamps: buildModel(lamps) };
+}
+
+/** Seoraksan Ulsanbawi jagged pale-granite ridge crags + Sinheungsa temple pavilion & autumn maples. */
+function createSeoraksan(): ModelGeometry {
+  const model: Assembly = { solid: [], lamps: [] };
+  const GRANITE_DARK = '#9ea4ad';
+  const GRANITE_MID = '#bfc4cc';
+  const GRANITE_LIGHT = '#d8dce2';
+  const GRANITE_PEAK = '#e7eaee';
+
+  // Six dramatic jagged pale-granite peaks forming Ulsanbawi's serrated ridge wall
+  const peaks: { x: number; z: number; r: number; h: number; seed: number }[] = [
+    { x: -0.44, z: -0.12, r: 0.18, h: 0.54, seed: 211 },
+    { x: -0.26, z: -0.22, r: 0.21, h: 0.74, seed: 223 },
+    { x: -0.06, z: -0.26, r: 0.23, h: 0.88, seed: 227 },
+    { x: 0.15, z: -0.24, r: 0.22, h: 0.81, seed: 229 },
+    { x: 0.34, z: -0.17, r: 0.19, h: 0.65, seed: 233 },
+    { x: 0.48, z: -0.06, r: 0.15, h: 0.46, seed: 239 },
+  ];
+
+  const ridge: Part[] = peaks.flatMap(({ x, z, r, h, seed }) =>
+    crag(
+      [
+        [r * 1.15, -0.08, '#7a9666'],
+        [r * 0.96, h * 0.14, GRANITE_DARK],
+        [r * 0.74, h * 0.42, GRANITE_MID],
+        [r * 0.48, h * 0.74, GRANITE_LIGHT],
+        [r * 0.18, h * 0.94, GRANITE_PEAK],
+        [0.001, h, '#f2f4f7'],
+      ],
+      x,
+      z,
+      seed,
+      0.22,
+    ),
+  );
+
+  // Miniature Ulsanbawi mountain trail staircase climbing the central granite cleft
+  const stairs: Part[] = Array.from({ length: 8 }, (_, i) => {
+    const t = i / 7;
+    return box('#c4986a', [0.036, 0.01, 0.022], -0.14 + t * 0.1, 0.12 + t * 0.46, -0.02 - t * 0.12, -0.35);
+  });
+
+  // Sinheungsa Temple hall nestled in the autumn valley in front of Ulsanbawi
+  put(model, hanok(0.32, 0.16, { timber: '#b5442e', wall: '#f4e5c8', band: '#3c9680' }), -0.12, 0.04, 0.24, 0.08, 0.95);
+
+  // Sinheungsa bronze seated Unification Buddha (Tongil Daebul) beside the temple courtyard
+  const [bx, bz] = [0.28, 0.24];
+  const bronzeBuddha: Part[] = [
+    clay('#a8adb4', [0.16, 0.045, 0.14], bx, 0.008, bz),
+    clay('#6a5b4e', [0.11, 0.045, 0.08], bx, 0.052, bz),
+    cylinder('#756455', [0.042, 0.054, 0.095], bx, 0.082, bz, 10),
+    ball('#7d6b5b', 0.034, bx, 0.195, bz, 1.08),
+    ball('#68584a', 0.016, bx, 0.232, bz),
+  ];
+
+  model.solid.push(
+    disc('#85b668', 0.64, 0.56, 0, 0.004, 0),
+    clay('#c9c5ba', [0.42, 0.042, 0.24], -0.12, 0, 0.24, 0.08),
+    ...ridge,
+    ...stairs,
+    ...bronzeBuddha,
+    // Vibrant Seoraksan autumn crimson & gold maples mingled with Korean mountain pines
+    ...mapleTree(-0.46, 0.18, 0.74),
+    ...mapleTree(-0.34, 0.04, 0.68),
+    ...mapleTree(0.08, 0.06, 0.72),
+    ...mapleTree(0.44, 0.18, 0.7),
+    ...mapleTree(0.16, 0.4, 0.58),
+    ...mapleTree(-0.34, 0.4, 0.62),
+    ...pineTree(-0.52, -0.02, 0.64),
+    ...pineTree(0.5, 0.06, 0.6),
+    ...pineTree(0.02, 0.42, 0.54),
+    ...pineTree(-0.14, -0.02, 0.58),
+  );
+
+  return { solid: buildModel(model.solid), lamps: buildModel(model.lamps) };
+}
+
+/** Hub positions (in model space) for the 3-turbine coastal wind farms. */
+const WIND_TURBINES: { x: number; z: number; height: number; phase: number }[] = [
+  { x: -0.36, z: 0.12, height: 0.72, phase: 0.0 },
+  { x: 0.0, z: 0.0, height: 0.84, phase: 2.1 },
+  { x: 0.36, z: -0.12, height: 0.76, phase: 4.2 },
+];
+
+/** Sleek 3-blade aerodynamic wind-turbine rotor centred at (0, 0, 0), rotating around Z. */
+const WIND_ROTOR_GEOMETRY = buildModel([
+  // Aerodynamic spinner nose cone pointing forward (+z), flush with the nacelle
+  cylinder('#ffffff', [0.004, 0.022, 0.044], 0, 0, 0, 12).rotateX(Math.PI / 2),
+  ...[0, 1, 2].flatMap((i) => {
+    const angle = (i / 3) * Math.PI * 2;
+    const blade = new THREE.BoxGeometry(0.024, 0.28, 0.007);
+    // Taper the fiberglass blade smoothly toward its tip
+    const pos = blade.getAttribute('position');
+    for (let v = 0; v < pos.count; v++) {
+      const y = pos.getY(v);
+      if (y > 0) pos.setX(v, pos.getX(v) * 0.28);
+    }
+    blade.computeVertexNormals();
+    blade.rotateY(0.18);
+    blade.translate(0, 0.15, 0.012);
+    blade.rotateZ(angle);
+
+    const tip = new THREE.BoxGeometry(0.012, 0.042, 0.0075);
+    tip.rotateY(0.18);
+    tip.translate(0, 0.275, 0.012);
+    tip.rotateZ(angle);
+
+    return [tint(blade, '#f7fafc'), tint(tip, '#e24638')];
+  }),
+]);
+
+/** Coastal wind farm with 3 sleek tapered white towers (rotors animate via WindTurbineRotors). */
+function createWindTurbineSite(variant: 'jeju' | 'hokkaido'): ModelGeometry {
+  const isJeju = variant === 'jeju';
+  const solid: Part[] = [
+    disc(isJeju ? '#8ecc74' : '#96c982', 0.62, 0.44, 0, 0.004, 0),
+    // Coastal service path linking the three turbine pads
+    box(isJeju ? '#696e75' : '#dfd4b8', [0.92, 0.01, 0.06], 0, 0.006, 0.0, 0.32),
+  ];
+  const lamps: Part[] = [];
+
+  if (isJeju) {
+    // Dark Jeju volcanic basalt boulders along the seaside bluff
+    const random = seededRandom(77);
+    for (let i = 0; i < 11; i++) {
+      solid.push(
+        rock(i % 2 ? '#3d4147' : '#4d5259', 0.032 + random() * 0.02, -0.45 + i * 0.09, 0.016, 0.24 - i * 0.022, i * 1.1),
+      );
+    }
+  } else {
+    // Northern Hokkaido sandy coastal strip & windbreak pines
+    solid.push(
+      disc('#eadcb8', 0.56, 0.14, 0.02, 0.006, 0.24),
+      ...pineTree(-0.46, -0.2, 0.48),
+      ...pineTree(0.48, -0.26, 0.45),
+    );
+  }
+
+  for (const { x, z, height } of WIND_TURBINES) {
+    solid.push(
+      cylinder('#c5ccd2', [0.056, 0.068, 0.028], x, 0.004, z, 8),
+      // Sleek tapered white tubular steel tower
+      cylinder('#f7fafc', [0.015, 0.03, height], x, 0.028, z, 14),
+      box('#7d8792', [0.014, 0.04, 0.008], x, 0.035, z + 0.028),
+      // Rounded nacelle housing atop the tower
+      clay('#ffffff', [0.042, 0.038, 0.092], x, height + 0.018, z - 0.006),
+    );
+    // Red aviation warning light on top of each nacelle
+    lamps.push(ball('#ff523b', 0.011, x, height + 0.064, z - 0.028));
+  }
+
+  return { solid: buildModel(solid), lamps: buildModel(lamps) };
+}
+
 /** Boutique hotel around one unit wide. Its foundation is deep enough for a hillside. */
 function createHotel(): ModelGeometry {
   const CREAM = '#fff0da';
@@ -3949,6 +4959,75 @@ function FerrisWheel({ lit }: { lit: boolean }) {
   );
 }
 
+/** Animated rotating Ferris wheel for Yokohama's Cosmo Clock 21, keeping gondolas upright. */
+function CosmoClockWheel({ lit }: { lit: boolean }) {
+  const { center, radius, gondolas } = COSMO_CLOCK;
+  const wheel = useRef<THREE.Group>(null);
+  const cabins = useRef<THREE.InstancedMesh>(null);
+  const matrix = useRef(new THREE.Matrix4());
+
+  useLayoutEffect(() => {
+    for (let i = 0; i < gondolas; i++) cabins.current?.setColorAt(i, GONDOLA_COLORS[i % GONDOLA_COLORS.length]);
+  }, [gondolas]);
+
+  useFrame(({ clock }) => {
+    if (!wheel.current || !cabins.current || !isShown(wheel.current)) return;
+    const turn = clock.elapsedTime * 0.14;
+    wheel.current.rotation.z = turn;
+    for (let i = 0; i < gondolas; i++) {
+      const angle = turn + (i / gondolas) * Math.PI * 2;
+      const swing = Math.sin(clock.elapsedTime * 1.2 + i) * 0.04;
+      matrix.current.makeRotationZ(swing).setPosition(Math.cos(angle) * radius, Math.sin(angle) * radius, 0);
+      cabins.current.setMatrixAt(i, matrix.current);
+    }
+    cabins.current.instanceMatrix.needsUpdate = true;
+  });
+
+  return (
+    <group position={center}>
+      <group ref={wheel}>
+        <Model model={COSMO_CLOCK_MODEL} lit={lit} />
+      </group>
+      <instancedMesh
+        ref={cabins}
+        args={[undefined, undefined, gondolas]}
+        geometry={GONDOLA_GEOMETRY}
+        material={lit ? GONDOLA_LIT : GONDOLA_DAY}
+        frustumCulled={false}
+        castShadow
+      />
+    </group>
+  );
+}
+
+/** Slowly rotating 3-blade rotors for the 3-turbine coastal wind farms. */
+function WindTurbineRotors() {
+  const group = useRef<THREE.Group>(null);
+
+  useFrame(({ clock }) => {
+    if (!group.current || !isShown(group.current)) return;
+    const time = clock.elapsedTime;
+    group.current.children.forEach((rotor, index) => {
+      const turbine = WIND_TURBINES[index];
+      if (turbine) rotor.rotation.z = -(time * 0.85 + turbine.phase);
+    });
+  });
+
+  return (
+    <group ref={group}>
+      {WIND_TURBINES.map(({ x, z, height }, index) => (
+        <mesh
+          key={index}
+          geometry={WIND_ROTOR_GEOMETRY}
+          material={SOLID_MATERIAL}
+          position={[x, height + 0.037, z + 0.042]}
+          castShadow
+        />
+      ))}
+    </group>
+  );
+}
+
 /** One loop for the glitter of all canals and rivers: they share their materials. */
 function WaterShimmer() {
   useFrame(({ clock }) => {
@@ -3986,6 +5065,12 @@ function site(id: string, scale: number, radius: number, stretch = 1, offset: [d
   const x = preset.coords[0] + offset[0];
   const z = preset.coords[2] + offset[1];
   return { coords: [x, getTerrainElevationAt(x, z), z], scale, stretch, footprint: radius * scale };
+}
+
+/** Site placed directly at an exact real-world GPS coordinate without requiring a preset entry. */
+function gpsSite(lat: number, lng: number, scale: number, radius: number, stretch = 1): LandmarkSite {
+  const [x, y, z] = latLonToScene(lat, lng);
+  return { coords: [x, y, z], scale, stretch, footprint: radius * scale };
 }
 
 const SITES = {
@@ -4073,6 +5158,14 @@ const NATIONAL_LANDMARKS: NationalLandmark[] = [
   },
   // The pin lies on the waterline: a basalt headland between the coastal road and the sea
   { id: 'aewol', at: site('aewol', 0.165, 0.57), model: createAewol() },
+  { id: 'busan_port', at: site('busan_station', 0.155, 0.62, 1, [0.09, 0.04]), model: createBusanPort() },
+  { id: 'seoraksan', at: site('sokcho', 0.25, 0.62, 1, [-0.14, 0.06]), model: createSeoraksan() },
+  {
+    id: 'jeju_wind_turbines',
+    at: gpsSite(33.37, 126.19, 0.19, 0.56),
+    model: createWindTurbineSite('jeju'),
+    moving: () => <WindTurbineRotors />,
+  },
   // Kyushu
   {
     // Its real spot: across the bay from the pin at Shiroyama
@@ -4083,12 +5176,27 @@ const NATIONAL_LANDMARKS: NationalLandmark[] = [
       <Steam position={[0, 0.5, 0]} count={11} size={0.15} height={0.95} spread={0.04} speed={0.075} color="#cfc7c3" opacity={0.62} />
     ),
   },
+  { id: 'nagasaki', at: site('nagasaki', 0.2, 0.58), model: createGloverGarden() },
   airport('kmj_airport', '#e2513f', 0.45),
   airport('oit_airport', '#4fb0a5', 1.5, true),
   airport('koj_airport', '#f0a13a', 1.2),
+  // Chugoku & Seto Inland Sea
+  {
+    id: 'itsukushima',
+    at: gpsSite(34.296, 132.32, 0.24, 0.62),
+    model: createItsukushima(),
+    pool: { center: [0, 0.005, 0.14], size: [0.46, 0.32], color: '#27c5d2' },
+  },
   // Kansai
   { id: 'kix', at: site('kix', 0.135, 0.85), turn: 0.75, model: createKansaiAirport() },
   { id: 'osaka_castle', at: site('osaka_castle', 0.16, 0.7, 1.15), model: createOsakaCastle() },
+  {
+    id: 'kobe_harbor',
+    at: site('kobe_harbor', 0.17, 0.58, 1.15),
+    model: createKobePortTower(),
+    floodlight: FLOODLIT_RED,
+    beacon: KOBE_TOWER_TOP,
+  },
   { id: 'kiyomizudera', at: site('kiyomizudera', 0.13, 0.52), model: createPagoda() },
   { id: 'fushimi_inari', at: site('fushimi_inari', 0.13, 0.55), model: createFushimiInari() },
   {
@@ -4111,6 +5219,13 @@ const NATIONAL_LANDMARKS: NationalLandmark[] = [
   { id: 'nara_park', at: site('nara_park', 0.22, 0.62), model: createTodaiji() },
   // Chubu
   airport('ngo', '#3b82c4', 1.4, true),
+  { id: 'nagoya_castle', at: site('nagoya_station', 0.165, 0.68, 1.15, [0.06, -0.05]), model: createNagoyaCastle() },
+  {
+    id: 'kanazawa',
+    at: site('kanazawa', 0.21, 0.62),
+    model: createKenrokuen(),
+    pool: { center: [-0.14, 0.004, 0.12], size: [0.33, 0.23], color: '#2a9db8' },
+  },
   { id: 'shirakawago', at: site('shirakawago', 0.23, 0.6, 1, [-0.15, 0]), model: createShirakawago() },
   // Kanto
   {
@@ -4118,6 +5233,14 @@ const NATIONAL_LANDMARKS: NationalLandmark[] = [
     at: site('hakone_fuji', 0.3, 0.6),
     model: createFujiLake(),
     pool: { center: [0, 0, 0], size: [0.44, 0.25], color: '#4aa8dd' },
+  },
+  { id: 'kamakura', at: site('kamakura', 0.19, 0.56), model: createKamakuraDaibutsu() },
+  {
+    id: 'yokohama_minato_mirai',
+    at: gpsSite(35.455, 139.637, 0.16, 0.62, 1.12),
+    model: createYokohama(),
+    glazing: SILVER_GLASS,
+    moving: (lit) => <CosmoClockWheel lit={lit} />,
   },
   {
     id: 'tokyo_tower',
@@ -4155,7 +5278,19 @@ const NATIONAL_LANDMARKS: NationalLandmark[] = [
   airport('cts', '#6aa7e0', 1.25),
   // Both pins lie on the waterline, the models inland
   { id: 'otaru', at: site('otaru', 0.21, 0.6, 1, [-0.15, -0.05]), model: createOtaru() },
+  {
+    id: 'biei_furano',
+    at: site('biei_furano', 0.25, 0.64),
+    model: createBieiFurano(),
+    pool: { center: [-0.2, 0.006, 0.14], size: [0.32, 0.23], color: '#1ad4ea' },
+  },
   { id: 'hakodate', at: site('hakodate', 0.165, 0.64, 1, [0.085, -0.06]), model: createGoryokaku() },
+  {
+    id: 'hokkaido_wind_turbines',
+    at: gpsSite(45.15, 141.68, 0.22, 0.58),
+    model: createWindTurbineSite('hokkaido'),
+    moving: () => <WindTurbineRotors />,
+  },
   // Okinawa
   { id: 'kokusai_dori', at: site('kokusai_dori', 0.17, 0.62), model: createShuriCastle() },
   airport('oka', '#ef6a8a', 1.4, true),
