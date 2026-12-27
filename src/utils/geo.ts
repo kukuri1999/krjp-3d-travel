@@ -1,0 +1,308 @@
+import { translate } from '../i18n/translations';
+import type { Locale, RegionId, TransportType } from '../types/trip';
+
+/*
+ * Google Maps projection (Web Mercator, EPSG:3857) scaled down to scene units.
+ * North is -Z, south is +Z, west is -X and east is +X.
+ */
+
+export const GEO_ORIGIN_LAT = 35.2;
+export const GEO_ORIGIN_LNG = 129.6;
+/** Scene units per degree of longitude. */
+export const GEO_SCALE = 5.4;
+
+/** Radius of the Mercator sphere in scene units. */
+const MERCATOR_RADIUS = (GEO_SCALE * 180) / Math.PI;
+
+export function mercatorY(latDeg: number): number {
+  return Math.log(Math.tan(Math.PI / 4 + (latDeg * Math.PI) / 360));
+}
+
+const ORIGIN_MERCATOR_Y = mercatorY(GEO_ORIGIN_LAT);
+
+export function latLonToXZ(lat: number, lng: number): [number, number] {
+  return [
+    (lng - GEO_ORIGIN_LNG) * GEO_SCALE,
+    (ORIGIN_MERCATOR_Y - mercatorY(lat)) * MERCATOR_RADIUS,
+  ];
+}
+
+/** Exact inverse of `latLonToXZ`. */
+export function sceneToLatLon(x: number, z: number): { lat: number; lng: number } {
+  const y = ORIGIN_MERCATOR_Y - z / MERCATOR_RADIUS;
+  return {
+    lat: (Math.atan(Math.exp(y)) * 360) / Math.PI - 90,
+    lng: x / GEO_SCALE + GEO_ORIGIN_LNG,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Terrain                                                                     */
+/* -------------------------------------------------------------------------- */
+
+/** Height of the land plateau above the ocean surface at y = 0. */
+export const LAND_BASE_Y = 0.42;
+
+interface MountainDome {
+  x: number;
+  z: number;
+  /** Footprint in scene units: the dome has practically levelled out at this distance. */
+  radius: number;
+  height: number;
+}
+
+function dome(lat: number, lng: number, radius: number, height: number): MountainDome {
+  const [x, z] = latLonToXZ(lat, lng);
+  return { x, z, radius, height };
+}
+
+const MOUNTAIN_DOMES: MountainDome[] = [
+  dome(32.8842, 131.084, 1.35, 0.68), // Mt. Aso caldera
+  dome(33.245, 131.34, 0.95, 0.42), // Kuju / Yufu
+  dome(33.285, 131.43, 0.95, 0.42), // Tsurumidake
+  dome(31.59, 130.66, 1.1, 0.48), // Kirishima / Sakurajima
+  dome(33.3617, 126.5292, 1.1, 0.52), // Hallasan, Jeju
+  dome(35.337, 127.731, 1.3, 0.44), // Jirisan
+  dome(37.1, 128.4, 1.6, 0.38), // Baekdudaegan
+  dome(38.119, 128.465, 1.2, 0.48), // Seoraksan
+  dome(35.3606, 138.7274, 1.6, 1.35), // Mt. Fuji
+  dome(36.289, 137.648, 1.8, 0.72), // Hotaka, Japanese Alps
+  dome(43.663, 142.854, 2, 0.7), // Daisetsuzan, Hokkaido
+];
+
+/** Footprint radius measured in Gaussian standard deviations. */
+const DOME_SIGMAS = 2.5;
+/** Overlapping domes merge into a smooth maximum, so neighbours never exceed their real peak. */
+const DOME_BLEND = 4;
+
+/**
+ * Ground height at a point of the scene. Terrain meshes, landmarks and routes all use this, so
+ * they always agree. It ignores coastlines: points out at sea get the plateau height as well.
+ */
+export function getTerrainElevationAt(x: number, z: number): number {
+  let sum = 0;
+  for (const { x: peakX, z: peakZ, radius, height } of MOUNTAIN_DOMES) {
+    const sigmas = (Math.hypot(x - peakX, z - peakZ) / radius) * DOME_SIGMAS;
+    sum += (height * Math.exp(-0.5 * sigmas * sigmas)) ** DOME_BLEND;
+  }
+  return LAND_BASE_Y + sum ** (1 / DOME_BLEND);
+}
+
+function round3(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+/** Scene position standing on the terrain at a GPS coordinate. */
+export function latLonToScene(lat: number, lng: number, yOffset = 0): [number, number, number] {
+  const [x, z] = latLonToXZ(lat, lng);
+  return [round3(x), round3(getTerrainElevationAt(x, z) + yOffset), round3(z)];
+}
+
+/* -------------------------------------------------------------------------- */
+/* Countries and regions                                                       */
+/* -------------------------------------------------------------------------- */
+
+export type Country = 'korea' | 'japan';
+
+/** True in South Korea and its waters. Jeju and Ulleungdo are included, Tsushima and Goto are not. */
+export function isKoreaLatLng(lat: number, lng: number): boolean {
+  if (lat < 32.9 || lat > 38.7 || lng < 124.5) return false;
+  return (
+    lng < 128.3 ||
+    (lat > 33.3 && lng < 129.15) ||
+    (lat > 34.9 && lng < 131) ||
+    (lat > 36.8 && lng < 132)
+  );
+}
+
+function koreaRegionAt(lat: number, lng: number): RegionId {
+  if (lat < 34 && lng < 127.2) return 'korea_jeju';
+  if (lat > 36.95 && lng < 127.7) return 'korea_capital';
+  // Gyeongsang lies east of Jirisan and south of the Sobaek range. Ulleungdo belongs to it too.
+  const gyeongsang =
+    lng > 130 ||
+    (lat < 35.9 && lng > 127.72) ||
+    (lat < 36.9 && lng > 127.95) ||
+    (lat < 37.1 && lng > 129.2);
+  return gyeongsang ? 'korea_busan' : 'korea_etc';
+}
+
+/** The Kanmon Strait separates Kyushu from Honshu, and the Bungo Channel from Shikoku. */
+function isKyushu(lat: number, lng: number): boolean {
+  if (lng < 130.85) return lat < 34.8;
+  if (lng < 130.92) return lat < 33.905;
+  if (lng < 130.97) return lat < 33.925 + (lng - 130.92) * 0.8;
+  if (lng < 131.1) return lat < 33.97;
+  if (lng < 132) return lat < 33.76;
+  return lng < 132.12 && lat < 33.2;
+}
+
+function japanRegionAt(lat: number, lng: number): RegionId {
+  if (lat < 29 && lng < 132) return 'japan_okinawa';
+  // The Tsugaru Strait bends north around Oma.
+  if (lng > 139.3 && lat > (lng < 140.55 ? 41.35 : 41.6)) return 'japan_hokkaido';
+  if (isKyushu(lat, lng)) return 'japan_kyushu';
+
+  // Kinki, Chugoku and Shikoku, with Shiga and the Ise side of Mie in the east
+  if (lng < 136 || (lat < 34.75 && lng < 136.93) || (lat < 35.5 && lng < 136.45)) {
+    return 'japan_kansai';
+  }
+  // Chubu reaches Izu in the south, Yatsugatake inland and Niigata in the north. Mt. Fuji and
+  // Hakone are usually visited from Tokyo, so they count as Kanto.
+  const chubu =
+    lng < 138.65 ||
+    (lat > 34.55 && lat < 35.15 && lng < 139.12) ||
+    (lat > 36.85 && lat < 38.5 && lng < 139.55);
+  return chubu ? 'japan_chubu' : 'japan_kanto';
+}
+
+/** Travel region of a GPS position, or null outside South Korea and Japan. */
+export function inferRegionFromLatLng(lat: number, lng: number): RegionId | null {
+  if (isKoreaLatLng(lat, lng)) return koreaRegionAt(lat, lng);
+  if (lat < 24 || lat > 45.6 || lng < 122.9 || lng > 146) return null;
+  // The Asian mainland across the Sea of Japan, and the East China Sea off its coast
+  if ((lat > 38.7 && lng < 139) || (lat > 29 && lng < 128.3)) return null;
+  return japanRegionAt(lat, lng);
+}
+
+export function getRegionCountry(region: RegionId): Country {
+  return region.startsWith('korea') ? 'korea' : 'japan';
+}
+
+/* -------------------------------------------------------------------------- */
+/* Google Maps links                                                           */
+/* -------------------------------------------------------------------------- */
+
+const GOOGLE_TRAVEL_MODES: Record<TransportType, 'walking' | 'driving' | 'transit'> = {
+  walk: 'walking',
+  car: 'driving',
+  bus: 'transit',
+  train: 'transit',
+  shinkansen: 'transit',
+  ferry: 'transit',
+  flight: 'transit',
+};
+
+export function buildGoogleMapsPlaceUrl(
+  query: string,
+  lat?: number,
+  lng?: number,
+  locale: Locale = 'ko',
+): string {
+  const hasCoords = lat !== undefined && lng !== undefined;
+  const params = new URLSearchParams({
+    api: '1',
+    query: query.trim() || (hasCoords ? `${lat},${lng}` : ''),
+    hl: locale,
+  });
+  return `https://www.google.com/maps/search/?${params}`;
+}
+
+interface DirectionsStop {
+  locationName: string;
+  googleQuery?: string;
+  lat?: number;
+  lng?: number;
+}
+
+/** GPS beats the display name, which may be private wording such as "우리 집". */
+function toDirectionsQuery({ locationName, googleQuery, lat, lng }: DirectionsStop): string {
+  const query = googleQuery?.trim();
+  if (query) return query;
+  return lat !== undefined && lng !== undefined ? `${lat},${lng}` : locationName.trim();
+}
+
+export function buildGoogleMapsDirectionsUrl(
+  from: { locationName: string; googleQuery?: string; lat?: number; lng?: number },
+  to: { locationName: string; googleQuery?: string; lat?: number; lng?: number },
+  transport: TransportType,
+  locale: Locale = 'ko',
+): string {
+  const params = new URLSearchParams({
+    api: '1',
+    origin: toDirectionsQuery(from),
+    destination: toDirectionsQuery(to),
+    travelmode: GOOGLE_TRAVEL_MODES[transport],
+    hl: locale,
+  });
+  return `https://www.google.com/maps/dir/?${params}`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Place search                                                                */
+/* -------------------------------------------------------------------------- */
+
+export interface GeocodedPlace {
+  /** Full address line. */
+  displayName: string;
+  /** Just the name of the place. */
+  shortName: string;
+  lat: number;
+  lng: number;
+  country: Country;
+  region: RegionId;
+  coords: [number, number, number];
+}
+
+const SEARCH_TIMEOUT_MS = 7000;
+
+function toGeocodedPlace(entry: unknown): GeocodedPlace | null {
+  if (typeof entry !== 'object' || entry === null) return null;
+  const { lat: rawLat, lon, display_name: displayName, name } = entry as Record<string, unknown>;
+  const lat = Number.parseFloat(String(rawLat));
+  const lng = Number.parseFloat(String(lon));
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || typeof displayName !== 'string') return null;
+
+  const region = inferRegionFromLatLng(lat, lng);
+  if (region === null) return null;
+  return {
+    displayName,
+    shortName: (typeof name === 'string' && name.trim()) || displayName.split(',')[0].trim(),
+    lat,
+    lng,
+    country: getRegionCountry(region),
+    region,
+    coords: latLonToScene(lat, lng),
+  };
+}
+
+/**
+ * Live search on OpenStreetMap Nominatim, limited to South Korea and Japan. Throws an Error with a
+ * message for the user when the service cannot be reached.
+ *
+ * Nominatim allows one request per second and no search-as-you-type, so call this when the user
+ * submits a search rather than on every key press, and show the OpenStreetMap attribution.
+ */
+export async function searchKoreaJapanPlaces(
+  query: string,
+  locale: Locale = 'ko',
+): Promise<GeocodedPlace[]> {
+  const trimmed = query.trim();
+  if (trimmed === '') return [];
+
+  const languages = locale === 'ja' ? 'ja,ko,en' : 'ko,ja,en';
+  const url =
+    'https://nominatim.openstreetmap.org/search?format=json&limit=6&countrycodes=kr,jp' +
+    `&accept-language=${languages}&q=${encodeURIComponent(trimmed)}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SEARCH_TIMEOUT_MS);
+  let results: unknown;
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    results = response.ok ? await response.json() : null;
+  } catch {
+    const reason = controller.signal.aborted ? 'error.search.timeout' : 'error.search.network';
+    throw new Error(translate(locale, reason));
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!Array.isArray(results)) throw new Error(translate(locale, 'error.search.server'));
+
+  const places = results.map(toGeocodedPlace).filter((place) => place !== null);
+  // The same spot often comes back as both a point and an outline.
+  return places.filter(
+    (place, index) =>
+      places.findIndex((other) => other.displayName === place.displayName) === index,
+  );
+}

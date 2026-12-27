@@ -1,0 +1,66 @@
+# 한·일 3D 여행 디오라마 플래너 — Full Documentation for AI & Search Engines
+
+URL: https://krjp-3d-travel.netlify.app/
+Languages: Korean (`ko`), Japanese (`ja`)
+Pricing: Free (No account or login required)
+Storage: Client-side browser `localStorage`, JSON file export/import, and compressed URL hash sharing (`#share=...`)
+
+---
+
+## 1. Product Overview
+
+**한·일 3D 여행 디오라마 플래너 (日韓 3D 旅行ジオラマプランナー / Japan ↔ Korea 3D Travel Diorama Planner)** is an interactive WebGL/Three.js 3D travel itinerary builder designed specifically for travel between South Korea and Japan (both Korea → Japan and Japan → Korea, as well as domestic trips inside either country).
+
+Instead of flat spreadsheets or static pin maps, travelers view their entire door-to-door journey — from home to airport, across international flight arcs, along real Shinkansen/KTX railways and scenic highways, to hotels and landmarks — on an accurate 3D Web Mercator miniature diorama of South Korea and Japan.
+
+---
+
+## 2. Geographic Coverage & Territories
+
+All coastlines are derived from Natural Earth 1:10m vector data projected in Web Mercator (matching Google Maps orientation and proportions):
+
+- **South Korea (대한민국 / 大韓民国)**:
+  - Korean Peninsula mainland, Yeongjong Island (Incheon International Airport + Yeongjong Bridge), Ganghwa Island, Baengnyeongdo (백령도), Jeju Island (제주도), Marado (마라도), Geojedo, Namhaedo, Jindo, Wando, Ulleungdo (울릉도), and Dokdo (독도 / 独島: Dongdo & Seodo with miniature lighthouse).
+  - Major labeled cities & hubs: Seoul, Incheon, Gangneung, Daejeon, Jeonju, Daegu, Gyeongju, Gwangju, Yeosu, Busan, Jeju.
+- **Japan (일본 / 日本)**:
+  - Hokkaido, Honshu, Shikoku, Kyushu, Awaji Island (Akashi Kaikyo & Onaruto bridges), Sado Island, Oki Islands, Tsushima, Iki, Goto Islands, Amakusa, Tanegashima, Yakushima, Amami Oshima, Okinawa Main Island, Miyakojima, Ishigakijima.
+  - Major labeled cities & hubs: Sapporo, Hakodate, Aomori, Sendai, Tokyo, Kanazawa, Nagoya, Kyoto, Osaka, Hiroshima, Shikoku, Fukuoka, Nagasaki, Kumamoto, Beppu, Kagoshima, Naha.
+
+---
+
+## 3. Real Navigable Road, Rail, Airway & Ferry Network
+
+Routes are calculated via multi-modal Dijkstra pathfinding over 363+ real GPS nodes and 447+ corridors so land vehicles strictly follow real highways, bridges, and railways without cutting across open ocean:
+
+- **Korea**: Incheon Airport Expressway & Yeongjong Bridge, Gyeongbu KTX & Expressway, Honam & Jeolla KTX, Gangneung KTX & Yeongdong Expressway, Donghae Coastal Highway, Namhae Highway, Seohaean Expressway & Seohae Bridge, Jungang Expressway, Seoul–Yangyang Expressway, Jeju Complete Ring Road.
+- **Japan**: Kyushu Shinkansen, Kyushu Expressway, Nishi-Kyushu Shinkansen (Nagasaki), JR Nippo Line (Sonic / Nichirin), JR Hohi Line & Route 57 & Yamanami Highway (Kumamoto–Aso–Kurokawa–Yufuin–Beppu), JR Yufuin no Mori (Oita/Hita/Kurume), Sanyo & Tokaido Shinkansen & Expressways, Kanmon Bridge & Shin-Kanmon Tunnel, Seto Ohashi Bridge & Shikoku Loop & Awaji/Akashi Kaikyo Bridge, Kansai Airport Sky Gate Bridge, Chubu Airport Centrair Bridge, Hokuriku & Joetsu Shinkansen, Tohoku & Hokkaido Shinkansen & Seikan Tunnel, Okinawa Expressway.
+- **Airways & Ferries**: Automated 3D curved flight arcs for 14 major Korea/Japan airports (`ICN`, `GMP`, `PUS`, `CJU`, `FUK`, `KMJ`, `OIT`, `KOJ`, `KIX`, `NRT`, `HND`, `NGO`, `CTS`, `OKA`) plus maritime ferry routes (e.g., Busan ↔ Hakata).
+
+Every route connector and stop card also includes direct 1-click **Google Maps Directions** (`google.com/maps/dir/`) and **Google Maps Place Search** links localized in Korean (`hl=ko`) or Japanese (`hl=ja`).
+
+---
+
+## 4. Planning, Editing & Sharing Workflows
+
+1. **Empty Default + 9 Regional Templates**: First-time visitors begin with a clean empty planner and can either build from scratch or load any of 9 regional representative itineraries (Kyushu, Tokyo/Kanto, Osaka/Kyoto/Nara, Hokkaido, Okinawa, Nagoya/Chubu, Seoul/Capital, Busan/Gyeongju, Jeju).
+2. **Flight Wizard**: Select departure/arrival airports, airline, flight number, terminal, departure/arrival times, and ticket cost; optionally generates linked departure + arrival stops connected by a 3D flight arc (automatically handling post-midnight arrivals).
+3. **Hotel Location Wizard**: Search any real hotel in Korea or Japan via OpenStreetMap Nominatim geocoding, choose from 83 built-in presets, or click directly on the 3D terrain; records check-in/out times, nights, booking confirmation code, and address, and places a 3D miniature hotel building on the diorama.
+4. **Dynamic Days & Free Editing**: Add or delete trip days (up to 30 days, synced with dates), reorder stops within a day, move stops to another day, edit per-day themes, track KRW/JPY budgets with custom exchange rates, and manage packing checklists.
+5. **Zero-Login URL Sharing**: Click "URL 공유" / "URL共有" to compress the entire itinerary into a `#share=...` URL using `lz-string`. Recipients open the link without logging in and can save directly to their own browser or preview without overwriting their existing trip.
+
+---
+
+## 5. Frequently Asked Questions (FAQ)
+
+### Q1. 로그인이나 회원가입이 필요한가요? (ログインや会員登録は必要ですか？)
+아니요. 로그인이나 별도 서버 없이 브라우저(`localStorage`)에 자동 저장됩니다. URL 공유 링크(`#share=...`)나 JSON 파일로 기기 간 백업 및 공유가 가능합니다.
+いいえ。ログイン不要でブラウザ(`localStorage`)に自動保存されます。URL共有リンクやJSONファイルで簡単に共有・バックアップできます。
+
+### Q2. 한국과 일본 어느 지역까지 일정을 짤 수 있나요? (韓国・日本のどこまで旅行計画を作れますか？)
+대한민국 전역(서울·인천·부산·경주·강릉·전주·제주·울릉도·독도 등)과 일본 전역(규슈·오사카·교토·도쿄·후지산·나고야·홋카이도·오키나와 등) 모든 지역을 지원합니다. 83개 내장 프리셋, 실시간 장소 검색, 3D 지도 직접 클릭을 통해 어떤 장소나 호텔도 추가할 수 있습니다.
+
+### Q3. 3D 지도의 이동 경로는 실제 도로와 기차 노선을 따르나요?
+네. 육상 이동은 실제 고속도로·교량·KTX·신칸센·특급열차 노선 그래프를 따라 바다를 가로지르지 않고 주행하며, 타임라인의 모든 구간에서 실제 구글 지도 길찾기 링크를 바로 열 수 있습니다.
+
+### Q4. 일본어도 지원하나요? (日本語にも対応していますか？)
+네. 상단 툴바의 `한국어 | 日本語` 버튼으로 전체 UI, 3D 지도 영토·도시 라벨, 9개 지역 템플릿, 구글 지도 길찾기 언어까지 즉시 전환됩니다.

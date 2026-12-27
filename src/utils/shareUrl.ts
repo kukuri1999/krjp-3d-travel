@@ -1,0 +1,303 @@
+import LZString from 'lz-string';
+import { DEFAULT_EXCHANGE_RATE } from '../data/defaultTrip';
+import { translate } from '../i18n/translations';
+import type {
+  ChecklistItem,
+  FlightMeta,
+  HotelMeta,
+  ItineraryItem,
+  Locale,
+  TripData,
+} from '../types/trip';
+import { latLonToScene } from './geo';
+import { parseImportedTrip } from './storage';
+
+/*
+ * A whole trip packed into the hash of a link. Browsers never send the hash to a server, so sharing
+ * needs neither an account nor a backend.
+ */
+
+export const SHARE_HASH_PREFIX = '#share=';
+
+/** Raise this when the short keys below change their meaning. */
+const PAYLOAD_VERSION = 1;
+
+type JsonObject = Record<string, unknown>;
+
+// ---------------------------------------------------------------------------
+// Short keys. Links in the wild depend on them, so never reuse one for something else.
+// ---------------------------------------------------------------------------
+
+const TRIP_KEYS = {
+  title: 't',
+  subtitle: 's',
+  startDate: 'a',
+  endDate: 'z',
+  dayCount: 'n',
+  exchangeRate: 'x',
+} satisfies Partial<Record<keyof TripData, string>>;
+
+const ITEM_KEYS = {
+  day: 'd',
+  time: 'h',
+  title: 't',
+  locationName: 'l',
+  region: 'r',
+  lat: 'a',
+  lng: 'o',
+  googleQuery: 'q',
+  routeSummary: 's',
+  transport: 'v',
+  category: 'c',
+  cost: 'p',
+  currency: 'u',
+  memo: 'm',
+} satisfies Partial<Record<keyof ItineraryItem, string>>;
+
+const FLIGHT_KEYS = {
+  airline: 'a',
+  flightNumber: 'n',
+  departureCode: 'd',
+  arrivalCode: 'r',
+  departureTime: 'h',
+  terminal: 't',
+} satisfies Record<keyof FlightMeta, string>;
+
+const HOTEL_KEYS = {
+  checkIn: 'i',
+  checkOut: 'o',
+  nights: 'n',
+  confirmationCode: 'c',
+  address: 'a',
+} satisfies Record<keyof HotelMeta, string>;
+
+const CHECKLIST_KEYS = {
+  text: 't',
+  category: 'c',
+} satisfies Partial<Record<keyof ChecklistItem, string>>;
+
+/** The known fields of `source` under their short keys, without the ones that hold nothing. */
+function pack<K extends string>(
+  source: Partial<Record<NoInfer<K>, unknown>>,
+  keys: Record<K, string>,
+): JsonObject {
+  const packed: JsonObject = {};
+  for (const [key, short] of Object.entries(keys) as [K, string][]) {
+    const value = source[key];
+    if (value !== undefined && value !== null && value !== '') packed[short] = value;
+  }
+  return packed;
+}
+
+/** FNV-1a. A changed character in a link often still unpacks, only into garbled text. */
+function checksum(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index += 1) {
+    hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+function unpack(packed: JsonObject, keys: Record<string, string>): JsonObject {
+  const source: JsonObject = {};
+  for (const [key, short] of Object.entries(keys)) {
+    if (Object.hasOwn(packed, short)) source[key] = packed[short];
+  }
+  return source;
+}
+
+// ---------------------------------------------------------------------------
+// Encoding
+// ---------------------------------------------------------------------------
+
+/** Four decimals are about 11 m on the ground. */
+function round4(value: number): number {
+  return Math.round(value * 10_000) / 10_000;
+}
+
+function packItem(item: ItineraryItem): JsonObject {
+  const { lat, lng, coords, cost, currency, completed, flightMeta, hotelMeta } = item;
+  const hasGps = lat !== undefined && lng !== undefined;
+  const packed = pack(
+    {
+      ...item,
+      lat: hasGps ? round4(lat) : undefined,
+      lng: hasGps ? round4(lng) : undefined,
+      cost: cost || undefined,
+      currency: currency === 'KRW' ? undefined : currency,
+    },
+    ITEM_KEYS,
+  );
+  if (!hasGps) packed.g = coords.map(round4);
+  if (completed) packed.k = 1;
+
+  const flight = pack(flightMeta ?? {}, FLIGHT_KEYS);
+  if (Object.keys(flight).length > 0) packed.f = flight;
+  const hotel = pack(hotelMeta ?? {}, HOTEL_KEYS);
+  if (Object.keys(hotel).length > 0) packed.b = hotel;
+  return packed;
+}
+
+function packTrip(trip: TripData): JsonObject {
+  const { exchangeRate, dayThemes = {}, items, checklist } = trip;
+  const packed: JsonObject = {
+    v: PAYLOAD_VERSION,
+    ...pack(
+      { ...trip, exchangeRate: exchangeRate === DEFAULT_EXCHANGE_RATE ? undefined : exchangeRate },
+      TRIP_KEYS,
+    ),
+  };
+  const themes = Object.entries(dayThemes).filter(([, theme]) => theme !== '');
+  if (themes.length > 0) packed.e = Object.fromEntries(themes);
+  if (items.length > 0) packed.i = items.map(packItem);
+  if (checklist.length > 0) {
+    packed.c = checklist.map((entry) => ({
+      ...pack(entry, CHECKLIST_KEYS),
+      ...(entry.checked && { k: 1 }),
+    }));
+  }
+  return packed;
+}
+
+/** `#share=…` with the whole trip inside. */
+export function encodeTripToShareHash(trip: TripData): string {
+  const packed = packTrip(trip);
+  const json = JSON.stringify({ ...packed, h: checksum(JSON.stringify(packed)) });
+  return SHARE_HASH_PREFIX + LZString.compressToEncodedURIComponent(json);
+}
+
+/** Link that opens this planner with the trip. */
+export function buildShareUrl(trip: TripData): string {
+  const { origin, pathname } = window.location;
+  return `${origin}${pathname}${encodeTripToShareHash(trip)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Decoding. Links are untrusted, so only their outline is handled here: `parseImportedTrip` checks
+// every value afterwards, just as it does for a file.
+// ---------------------------------------------------------------------------
+
+function isRecord(value: unknown): value is JsonObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Applies `unpackEntry` to every object of a list. Anything else is left for validation to reject. */
+function unpackList(
+  list: unknown,
+  unpackEntry: (packed: JsonObject, index: number) => JsonObject,
+): unknown {
+  if (list === undefined) return [];
+  if (!Array.isArray(list)) return list;
+  return list.map((entry: unknown, index) => (isRecord(entry) ? unpackEntry(entry, index) : entry));
+}
+
+function unpackItem(packed: JsonObject, index: number): JsonObject {
+  const item = unpack(packed, ITEM_KEYS);
+  const { lat, lng } = item;
+  const hasGps = typeof lat === 'number' && typeof lng === 'number';
+  return {
+    id: `shared-item-${index + 1}`,
+    time: '',
+    title: '',
+    locationName: '',
+    cost: 0,
+    currency: 'KRW',
+    memo: '',
+    ...item,
+    coords: hasGps ? latLonToScene(lat, lng) : packed.g,
+    completed: packed.k === 1,
+    ...(isRecord(packed.f) && { flightMeta: unpack(packed.f, FLIGHT_KEYS) }),
+    ...(isRecord(packed.b) && { hotelMeta: unpack(packed.b, HOTEL_KEYS) }),
+  };
+}
+
+function unpackTrip(packed: JsonObject): JsonObject {
+  return {
+    title: '',
+    subtitle: '',
+    startDate: '',
+    endDate: '',
+    ...unpack(packed, TRIP_KEYS),
+    ...(isRecord(packed.e) && { dayThemes: packed.e }),
+    items: unpackList(packed.i, unpackItem),
+    checklist: unpackList(packed.c, (entry, index) => ({
+      id: `shared-check-${index + 1}`,
+      text: '',
+      ...unpack(entry, CHECKLIST_KEYS),
+      checked: entry.k === 1,
+    })),
+  };
+}
+
+/** The packed trip inside a link, or null when the link is cut off or damaged. */
+function readPayload(compressed: string): JsonObject | null {
+  try {
+    // Some messengers percent-encode the `+` and `$` that lz-string leaves in links.
+    const text = compressed.includes('%') ? decodeURIComponent(compressed) : compressed;
+    const payload: unknown = JSON.parse(LZString.decompressFromEncodedURIComponent(text) ?? '');
+    if (!isRecord(payload)) return null;
+    const { h: expected, ...packed } = payload;
+    const intact = checksum(JSON.stringify(packed)) === expected;
+    return intact && packed.v === PAYLOAD_VERSION ? packed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The trip inside a `#share=…` hash, or null when the hash is not a share link. Throws an Error with
+ * a message for the user in the given language when the link is damaged.
+ */
+export function decodeTripFromHash(hash: string, locale: Locale = 'ko'): TripData | null {
+  if (!hasShareHash(hash)) return null;
+  const payload = readPayload(hash.slice(SHARE_HASH_PREFIX.length));
+  if (!payload) throw new Error(translate(locale, 'share.invalidLink'));
+  return parseImportedTrip(JSON.stringify(unpackTrip(payload)), locale);
+}
+
+// ---------------------------------------------------------------------------
+// Browser
+// ---------------------------------------------------------------------------
+
+/** True for a share link. Looks at the address bar unless a hash is given. */
+export function hasShareHash(hash: string = window.location.hash): boolean {
+  return hash.startsWith(SHARE_HASH_PREFIX);
+}
+
+/** Takes the trip out of the address bar without reloading the page. */
+export function clearShareHash(): void {
+  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+}
+
+/** Copying for pages without clipboard access, such as plain HTTP or a sandboxed frame. */
+function copyWithTextarea(text: string): boolean {
+  const focused = document.activeElement;
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.readOnly = true;
+  textarea.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+  // Everything outside an open modal dialog is inert, so the text has to be selected inside it.
+  const host = focused?.closest('dialog, [role="dialog"]') ?? document.body;
+  host.appendChild(textarea);
+  try {
+    textarea.focus({ preventScroll: true });
+    textarea.select();
+    textarea.setSelectionRange(0, text.length);
+    return document.execCommand('copy');
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+  }
+}
+
+/** Resolves to false when the browser refused to copy. */
+export async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return copyWithTextarea(text);
+  }
+}

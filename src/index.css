@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+@theme {
+  --animate-drop-in: drop-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+
+  @keyframes drop-in {
+    from {
+      opacity: 0;
+      transform: translateY(-0.75rem) scale(0.97);
+    }
+  }
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  }
+
+  /* Utilities on individual elements override everything in this layer. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+  }
+
+  /* Older Safari only; browsers that know the properties above ignore these. */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: #cbd5e1;
+  }
+
+  input[type='range'] {
+    touch-action: none;
+  }
+
+  input[type='range']::-webkit-slider-thumb {
+    cursor: grab;
+    transition: scale 0.15s ease-out;
+  }
+
+  input[type='range']::-moz-range-thumb {
+    cursor: grab;
+    transition: scale 0.15s ease-out;
+  }
+
+  input[type='range']:not(:disabled):hover::-webkit-slider-thumb {
+    scale: 1.15;
+  }
+
+  input[type='range']:not(:disabled):hover::-moz-range-thumb {
+    scale: 1.15;
+  }
+
+  input[type='range']:not(:disabled):active::-webkit-slider-thumb {
+    cursor: grabbing;
+    scale: 1.25;
+  }
+
+  input[type='range']:not(:disabled):active::-moz-range-thumb {
+    cursor: grabbing;
+    scale: 1.25;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

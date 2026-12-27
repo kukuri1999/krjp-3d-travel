@@ -1,0 +1,47 @@
+# Robots.txt for Japan <-> Korea 3D Travel Diorama Planner
+# https://krjp-3d-travel.netlify.app/
+
+User-agent: *
+Allow: /
+
+# Korean & Global Search Engines
+User-agent: Googlebot
+Allow: /
+
+User-agent: Yeti
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+User-agent: Daumoa
+Allow: /
+
+# Generative AI & LLM Search Crawlers (GEO)
+User-agent: GPTBot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: anthropic-ai
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
+Sitemap: https://krjp-3d-travel.netlify.app/sitemap.xml
+# AI / LLM Context: https://krjp-3d-travel.netlify.app/llms.txt
+# Full AI / LLM Context: https://krjp-3d-travel.netlify.app/llms-full.txt

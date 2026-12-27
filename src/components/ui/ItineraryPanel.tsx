@@ -1,0 +1,1014 @@
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  CalendarDays,
+  Check,
+  Link2,
+  MapPin,
+  PanelLeftClose,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  CATEGORY_META,
+  getDayColor,
+  REGION_META,
+  TRANSPORT_META,
+} from '../../data/presets';
+import { localizedLabel, useLocale } from '../../i18n/LocaleContext';
+import type { TranslateFn } from '../../i18n/LocaleContext';
+import type {
+  DayNumber,
+  FlightMeta,
+  HotelMeta,
+  ItineraryItem,
+  Locale,
+  TripData,
+  TripTemplateId,
+} from '../../types/trip';
+import { buildGoogleMapsDirectionsUrl, buildGoogleMapsPlaceUrl } from '../../utils/geo';
+import {
+  formatJPY,
+  formatKRW,
+  MAX_TRIP_DAYS,
+  sortItemsByDayAndOrder,
+  toJPY,
+  toKRW,
+} from '../../utils/storage';
+import { BudgetPanel, TemplateList } from './BudgetPanel';
+import type { BudgetPanelProps } from './BudgetPanel';
+import type { ItemKind } from './ItemModal';
+
+type PanelTab = 'timeline' | 'budget' | 'checklist';
+type TripMeta = Pick<
+  TripData,
+  'title' | 'subtitle' | 'startDate' | 'endDate' | 'exchangeRate' | 'dayThemes'
+>;
+
+export interface ItineraryPanelProps
+  extends Pick<
+    BudgetPanelProps,
+    | 'onToggleChecklist'
+    | 'onAddChecklist'
+    | 'onDeleteChecklist'
+    | 'onExportJson'
+    | 'onImportJson'
+    | 'onOpenShare'
+  > {
+  trip: TripData;
+  selectedDay: DayNumber | 'all';
+  selectedItemId: string | null;
+  activeTab: PanelTab;
+  onTabChange: (tab: PanelTab) => void;
+  onSelectDay: (day: DayNumber | 'all') => void;
+  onAddDay: () => void;
+  onDeleteDay: (day: DayNumber) => void;
+  onSelectItem: (item: ItineraryItem) => void;
+  onAddItem: (defaultDay?: DayNumber, kind?: ItemKind) => void;
+  onEditItem: (item: ItineraryItem) => void;
+  onDeleteItem: (id: string) => void;
+  onMoveItem: (id: string, direction: 'up' | 'down') => void;
+  onMoveItemToDay: (id: string, day: DayNumber) => void;
+  onToggleComplete: (id: string) => void;
+  onUpdateTripMeta: (patch: Partial<TripMeta>) => void;
+  /** Replaces the trip with a template. */
+  onSelectTemplate: (templateId: TripTemplateId) => void;
+  onClosePanel?: () => void;
+}
+
+const TABS = [
+  { key: 'timeline', label: 'tab.timeline' },
+  { key: 'budget', label: 'tab.budget' },
+  { key: 'checklist', label: 'tab.checklist' },
+] as const satisfies { key: PanelTab; label: string }[];
+
+const ADD_DAY: Record<Locale, string> = { ko: '+ 일차', ja: '+ 日' };
+const EMPTY_TITLE: Record<Locale, string> = {
+  ko: '아직 등록된 일정이 없습니다',
+  ja: 'まだ予定がありません',
+};
+const MOVE_TO_DAY: Record<Locale, string> = { ko: '다른 일차로 이동', ja: '別の日へ移動' };
+
+const FOCUS_RING =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500';
+const ICON_BUTTON_BASE = `grid size-9 shrink-0 place-items-center rounded-xl text-slate-500 transition-colors disabled:pointer-events-none disabled:opacity-30 ${FOCUS_RING}`;
+const ICON_BUTTON = `${ICON_BUTTON_BASE} hover:bg-slate-200/70 hover:text-slate-900`;
+
+const MAP_LINK = `shrink-0 rounded-md px-1.5 py-1 text-xs font-semibold whitespace-nowrap transition-colors hover:bg-sky-50 hover:text-sky-700 ${FOCUS_RING}`;
+
+/** e.g. "KE787 · ICN → NRT · T2", or an empty string without any details. */
+export function formatFlight(meta: FlightMeta): string {
+  const { airline, flightNumber, departureCode, arrivalCode, terminal } = meta;
+  const route = [departureCode, arrivalCode].filter(Boolean).join(' → ');
+  return [flightNumber || airline, route, terminal].filter(Boolean).join(' · ');
+}
+
+/** e.g. "2박 · 체크인 15:00", or an empty string without any details. */
+export function formatHotel(meta: HotelMeta, t: TranslateFn): string {
+  const { nights, checkIn, checkOut, confirmationCode } = meta;
+  return [
+    nights && t('item.nights', { nights }),
+    checkIn && t('item.checkIn', { time: checkIn }),
+    checkOut && t('item.checkOut', { time: checkOut }),
+    confirmationCode && t('item.confirmationCode', { code: confirmationCode }),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+export function ItineraryPanel(props: ItineraryPanelProps) {
+  const { t } = useLocale();
+  const { trip, activeTab, onTabChange, onUpdateTripMeta, onOpenShare, onClosePanel } = props;
+
+  return (
+    <aside
+      aria-label={t('panel.label')}
+      className="flex h-full w-full flex-col overflow-hidden rounded-3xl border border-white/70 bg-white/88 text-slate-700 shadow-2xl backdrop-blur-xl"
+    >
+      <PanelHeader
+        trip={trip}
+        onUpdateTripMeta={onUpdateTripMeta}
+        onOpenShare={onOpenShare}
+        onClosePanel={onClosePanel}
+      />
+
+      <div
+        role="group"
+        aria-label={t('panel.tabs')}
+        className="mx-4 mb-3 grid grid-cols-[1.1fr_1.3fr_0.8fr] gap-1 rounded-2xl bg-slate-200/60 p-1"
+      >
+        {TABS.map(({ key, label }) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={activeTab === key}
+            onClick={() => onTabChange(key)}
+            className={`min-h-10 rounded-xl px-1 text-[13px] font-semibold whitespace-nowrap transition-colors ${FOCUS_RING} ${
+              activeTab === key
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:bg-white/50 hover:text-slate-900'
+            }`}
+          >
+            {t(label)}
+          </button>
+        ))}
+      </div>
+
+      <div className="min-h-0 flex-1">
+        {activeTab === 'timeline' ? (
+          <Timeline {...props} />
+        ) : (
+          <BudgetPanel
+            key={activeTab}
+            mode={activeTab}
+            trip={trip}
+            onUpdateExchangeRate={(exchangeRate) => onUpdateTripMeta({ exchangeRate })}
+            onToggleChecklist={props.onToggleChecklist}
+            onAddChecklist={props.onAddChecklist}
+            onDeleteChecklist={props.onDeleteChecklist}
+            onExportJson={props.onExportJson}
+            onImportJson={props.onImportJson}
+            onApplyTemplate={props.onSelectTemplate}
+            onOpenShare={onOpenShare}
+          />
+        )}
+      </div>
+    </aside>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Header
+// ---------------------------------------------------------------------------
+
+function PanelHeader({
+  trip,
+  onUpdateTripMeta,
+  onOpenShare,
+  onClosePanel,
+}: Pick<ItineraryPanelProps, 'trip' | 'onUpdateTripMeta' | 'onOpenShare' | 'onClosePanel'>) {
+  const { t } = useLocale();
+  const [editing, setEditing] = useState(false);
+  const { dayCount } = trip;
+
+  const formatDate = (date: string) => date.replaceAll('-', '.') || t('trip.dateUndecided');
+
+  if (editing) {
+    return (
+      <TripMetaForm
+        trip={trip}
+        onCancel={() => setEditing(false)}
+        onSave={(patch) => {
+          onUpdateTripMeta(patch);
+          setEditing(false);
+        }}
+      />
+    );
+  }
+
+  return (
+    <header className="flex items-start gap-1 px-4 pt-4 pb-3">
+      <div className="min-w-0 flex-1">
+        <h1 className="text-lg leading-snug font-extrabold tracking-tight break-keep text-slate-900">
+          {trip.title}
+        </h1>
+        {trip.subtitle && (
+          <p className="mt-0.5 text-sm break-keep text-slate-600">{trip.subtitle}</p>
+        )}
+        <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-700 tabular-nums">
+          <CalendarDays className="size-4 shrink-0 text-rose-600" aria-hidden />
+          {formatDate(trip.startDate)} ~ {formatDate(trip.endDate)}
+          <span className="rounded-md bg-rose-50 px-1.5 py-0.5 text-xs font-bold text-rose-700">
+            {dayCount === 1
+              ? t('trip.dayTrip')
+              : t('trip.duration', { nights: dayCount - 1, days: dayCount })}
+          </span>
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={() => setEditing(true)}
+        aria-label={t('trip.edit')}
+        title={t('trip.edit')}
+        className={ICON_BUTTON}
+      >
+        <Pencil className="size-4" aria-hidden />
+      </button>
+      <button
+        type="button"
+        onClick={onOpenShare}
+        aria-label={t('share.title')}
+        title={t('toolbar.share')}
+        aria-haspopup="dialog"
+        className={ICON_BUTTON}
+      >
+        <Link2 className="size-4" aria-hidden />
+      </button>
+      {onClosePanel && (
+        <button
+          type="button"
+          onClick={onClosePanel}
+          aria-label={t('toolbar.closePanel')}
+          title={t('panel.collapse')}
+          className={ICON_BUTTON}
+        >
+          <PanelLeftClose className="size-5" aria-hidden />
+        </button>
+      )}
+    </header>
+  );
+}
+
+function TripMetaForm({
+  trip,
+  onSave,
+  onCancel,
+}: {
+  trip: TripData;
+  onSave: (patch: Partial<TripMeta>) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useLocale();
+  const [title, setTitle] = useState(trip.title);
+  const [subtitle, setSubtitle] = useState(trip.subtitle);
+  const [startDate, setStartDate] = useState(trip.startDate);
+  const [endDate, setEndDate] = useState(trip.endDate);
+
+  const datesReversed = startDate !== '' && endDate !== '' && endDate < startDate;
+  const canSave = title.trim() !== '' && !datesReversed;
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!canSave) return;
+    onSave({ title: title.trim(), subtitle: subtitle.trim(), startDate, endDate });
+  };
+
+  const inputClass = `h-10 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-500 ${FOCUS_RING}`;
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !event.nativeEvent.isComposing) onCancel();
+      }}
+      className="space-y-2 px-4 pt-4 pb-3"
+    >
+      <input
+        autoFocus
+        value={title}
+        onChange={(event) => setTitle(event.target.value)}
+        aria-label={t('trip.title')}
+        placeholder={t('trip.title')}
+        className={`${inputClass} font-bold`}
+      />
+      <input
+        value={subtitle}
+        onChange={(event) => setSubtitle(event.target.value)}
+        aria-label={t('trip.subtitle')}
+        placeholder={t('trip.subtitlePlaceholder')}
+        className={inputClass}
+      />
+      <div className="grid grid-cols-2 gap-2">
+        <label className="min-w-0 text-xs font-semibold text-slate-600">
+          {t('trip.startDate')}
+          <input
+            type="date"
+            value={startDate}
+            onChange={(event) => setStartDate(event.target.value)}
+            className={`${inputClass} mt-1`}
+          />
+        </label>
+        <label className="min-w-0 text-xs font-semibold text-slate-600">
+          {t('trip.endDate')}
+          <input
+            type="date"
+            value={endDate}
+            onChange={(event) => setEndDate(event.target.value)}
+            className={`${inputClass} mt-1`}
+          />
+        </label>
+      </div>
+      {!canSave && (
+        <p role="alert" className="text-xs font-medium text-rose-700">
+          {t(datesReversed ? 'trip.datesReversed' : 'trip.titleRequired')}
+        </p>
+      )}
+      <div className="flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className={`min-h-10 rounded-xl px-4 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-200/70 ${FOCUS_RING}`}
+        >
+          {t('common.cancel')}
+        </button>
+        <button
+          type="submit"
+          disabled={!canSave}
+          className={`min-h-10 rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-rose-700 disabled:bg-slate-200 disabled:text-slate-500 ${FOCUS_RING}`}
+        >
+          {t('common.save')}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Timeline
+// ---------------------------------------------------------------------------
+
+function Timeline(props: ItineraryPanelProps) {
+  const { trip, selectedDay, selectedItemId, onSelectDay, onAddDay, onAddItem, onSelectTemplate } =
+    props;
+  const { locale, t } = useLocale();
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const days = Array.from({ length: trip.dayCount }, (_, index) => index + 1);
+  const showAll = selectedDay === 'all';
+  const isTripEmpty = trip.items.length === 0;
+  const visibleItems = sortItemsByDayAndOrder(trip.items).filter(
+    (item) => showAll || item.day === selectedDay,
+  );
+  const subtotal = visibleItems.reduce(
+    (sum, item) => sum + toKRW(item.cost, item.currency, trip.exchangeRate),
+    0,
+  );
+  const atDayLimit = trip.dayCount >= MAX_TRIP_DAYS;
+
+  // Keeps the selected tab in view on long trips.
+  useEffect(() => {
+    const tabs = tabsRef.current;
+    const tab = tabs?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!tabs || !tab) return;
+    const offset = tab.getBoundingClientRect().left - tabs.getBoundingClientRect().left;
+    tabs.scrollLeft += offset - (tabs.clientWidth - tab.offsetWidth) / 2;
+  }, [selectedDay, trip.dayCount]);
+
+  // Scrolls only the list. scrollIntoView could also shift the page behind a collapsed panel.
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || selectedItemId === null) return;
+    const card = list.querySelector(`[data-item-id="${CSS.escape(selectedItemId)}"]`);
+    if (!card) return;
+
+    const listRect = list.getBoundingClientRect();
+    const cardRect = card.getBoundingClientRect();
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    list.scrollTo({
+      top:
+        list.scrollTop + cardRect.top - listRect.top - (listRect.height - cardRect.height) / 2,
+      behavior: reduceMotion ? 'auto' : 'smooth',
+    });
+  }, [selectedItemId, selectedDay]);
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="px-4">
+        <div className="-mx-1 flex items-center gap-1">
+          <div
+            ref={tabsRef}
+            role="group"
+            aria-label={t('day.select')}
+            className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto px-1 py-1 [scrollbar-width:none]"
+          >
+            {(['all', ...days] as const).map((day) => {
+              const active = selectedDay === day;
+              const color = day === 'all' ? '#475569' : getDayColor(day);
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  aria-pressed={active}
+                  aria-label={day === 'all' ? t('day.allLabel') : getDayName(day, trip, t)}
+                  title={day === 'all' ? t('day.allLabel') : getDayName(day, trip, t)}
+                  onClick={() => onSelectDay(day)}
+                  className={`flex h-12 min-w-fit flex-1 shrink-0 basis-9 flex-col items-center justify-center gap-1 rounded-2xl border px-1 text-xs font-bold whitespace-nowrap transition-colors ${FOCUS_RING} ${
+                    active
+                      ? 'text-slate-900 shadow-sm'
+                      : 'border-transparent text-slate-600 hover:bg-white hover:text-slate-900'
+                  }`}
+                  style={active ? { borderColor: color, backgroundColor: `${color}26` } : undefined}
+                >
+                  <span className="size-2.5 rounded-full" style={{ backgroundColor: color }} />
+                  {day === 'all' ? t('day.all') : t('day.tiny', { day })}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            disabled={atDayLimit}
+            onClick={onAddDay}
+            aria-label={t('day.add')}
+            title={atDayLimit ? t('day.addLimit', { max: MAX_TRIP_DAYS }) : t('day.addHint')}
+            className={`mr-1 min-h-9 shrink-0 rounded-full border border-dashed border-rose-300 bg-rose-50 px-2.5 text-xs font-bold whitespace-nowrap text-rose-700 transition-colors hover:border-rose-500 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`}
+          >
+            {ADD_DAY[locale]}
+          </button>
+        </div>
+
+        {selectedDay !== 'all' ? (
+          <DayCaption
+            key={selectedDay}
+            day={selectedDay}
+            trip={trip}
+            onUpdateTripMeta={props.onUpdateTripMeta}
+            onDeleteDay={props.onDeleteDay}
+          />
+        ) : (
+          <p className="mt-1 flex h-9 items-center text-sm font-semibold text-slate-800">
+            {t('day.allSummary', { days: trip.dayCount })}
+          </p>
+        )}
+      </div>
+
+      {/* An empty trip has nothing to sum up, and its card below holds the same buttons. */}
+      {!isTripEmpty && (
+        <div className="mx-4 mt-1 mb-2 space-y-2 border-t border-slate-200/80 pt-2">
+          <p className="flex justify-between gap-2 text-sm text-slate-600 tabular-nums">
+            {t('day.itemCount', { count: visibleItems.length })}
+            <strong className="text-slate-900">{formatKRW(subtotal)}</strong>
+          </p>
+          <QuickAddButtons onAdd={(kind) => onAddItem(showAll ? undefined : selectedDay, kind)} />
+        </div>
+      )}
+
+      <div
+        key={selectedDay}
+        ref={listRef}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5 [scrollbar-color:#cbd5e1_transparent] [scrollbar-width:thin]"
+      >
+        {isTripEmpty && (
+          <EmptyTrip
+            onAdd={(kind) => onAddItem(showAll ? 1 : selectedDay, kind)}
+            onSelectTemplate={onSelectTemplate}
+          />
+        )}
+        {!isTripEmpty && visibleItems.length === 0 && (
+          <EmptyCard>{t('day.emptyHint')}</EmptyCard>
+        )}
+
+        {(isTripEmpty ? [] : showAll ? days : [selectedDay]).map((day) => {
+          const dayItems = visibleItems.filter((item) => item.day === day);
+          const theme = trip.dayThemes?.[day];
+          return (
+            <section key={day} aria-label={t('day.section', { day })}>
+              {showAll && (
+                <div className="sticky top-0 z-10 -mx-1 flex items-center gap-2 rounded-xl bg-white px-1 py-1">
+                  <span
+                    className="size-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: getDayColor(day) }}
+                  />
+                  <h2 className="min-w-0 flex-1 truncate text-sm font-bold text-slate-800">
+                    {t('day.short', { day })}
+                    {theme && <span className="font-medium text-slate-600"> · {theme}</span>}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => onAddItem(day)}
+                    aria-label={t('quickAdd.toDay', { day })}
+                    title={t('quickAdd.toDay', { day })}
+                    className={ICON_BUTTON}
+                  >
+                    <Plus className="size-4" aria-hidden />
+                  </button>
+                </div>
+              )}
+
+              {showAll && dayItems.length === 0 && (
+                <p className="mt-1 mb-3 rounded-2xl border border-dashed border-slate-300 px-4 py-3 text-center text-sm text-slate-500">
+                  {t('day.empty')}
+                </p>
+              )}
+
+              <ol className="pb-2">
+                {dayItems.map((item, dayIndex) => {
+                  const index = visibleItems.indexOf(item);
+                  return (
+                    <li key={item.id}>
+                      {index > 0 && <RouteConnector from={visibleItems[index - 1]} to={item} />}
+                      <StopCard
+                        {...props}
+                        item={item}
+                        sequence={index + 1}
+                        isSelected={item.id === selectedItemId}
+                        isFirst={dayIndex === 0}
+                        isLast={dayIndex === dayItems.length - 1}
+                      />
+                    </li>
+                  );
+                })}
+              </ol>
+            </section>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function getDayName(day: DayNumber, { dayThemes }: TripData, t: TranslateFn): string {
+  return [t('day.short', { day }), dayThemes?.[day]].filter(Boolean).join(' · ');
+}
+
+/** Name of the selected day, with its theme editor and the two-press delete button. */
+function DayCaption({
+  day,
+  trip,
+  onUpdateTripMeta,
+  onDeleteDay,
+}: { day: DayNumber } & Pick<ItineraryPanelProps, 'trip' | 'onUpdateTripMeta' | 'onDeleteDay'>) {
+  const { t } = useLocale();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+
+  const dayItemCount = trip.items.filter((item) => item.day === day).length;
+
+  if (draft !== null) {
+    return (
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          onUpdateTripMeta({ dayThemes: { ...trip.dayThemes, [day]: draft.trim() } });
+          setDraft(null);
+        }}
+        className="mt-1 flex h-9 items-center gap-1"
+      >
+        <input
+          autoFocus
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !event.nativeEvent.isComposing) setDraft(null);
+          }}
+          aria-label={t('day.theme')}
+          placeholder={t('day.themePlaceholder')}
+          className={`h-9 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-500 ${FOCUS_RING}`}
+        />
+        <button
+          type="submit"
+          aria-label={t('common.save')}
+          title={t('common.save')}
+          className={ICON_BUTTON}
+        >
+          <Check className="size-4" aria-hidden />
+        </button>
+        <button
+          type="button"
+          onClick={() => setDraft(null)}
+          aria-label={t('common.cancel')}
+          title={t('common.cancel')}
+          className={ICON_BUTTON}
+        >
+          <X className="size-4" aria-hidden />
+        </button>
+      </form>
+    );
+  }
+
+  return (
+    <div className="relative mt-1">
+      <div className="flex h-9 items-center gap-0.5">
+        <p className="truncate text-sm font-semibold text-slate-800">{getDayName(day, trip, t)}</p>
+        <button
+          type="button"
+          onClick={() => setDraft(trip.dayThemes?.[day] ?? '')}
+          aria-label={t('day.editTheme')}
+          title={t('day.editTheme')}
+          className={ICON_BUTTON}
+        >
+          <Pencil className="size-3.5" aria-hidden />
+        </button>
+        {trip.dayCount > 1 && (
+          // One element for both states, so focus survives the first press and blur cancels.
+          <button
+            type="button"
+            onClick={() => {
+              // Disarmed right away: the next day takes over this number, and with it this button.
+              setConfirming(!confirming);
+              if (confirming) onDeleteDay(day);
+            }}
+            onBlur={() => setConfirming(false)}
+            onMouseLeave={() => setConfirming(false)}
+            title={confirming ? t('item.deleteConfirmHint') : undefined}
+            className={`ml-auto flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold whitespace-nowrap transition-colors ${FOCUS_RING} ${
+              confirming
+                ? 'bg-rose-600 text-white'
+                : 'text-slate-500 hover:bg-rose-50 hover:text-rose-700'
+            }`}
+          >
+            <Trash2 className="size-3.5" aria-hidden />
+            {confirming ? t('item.deleteConfirm') : t('day.deleteLabel', { day })}
+          </button>
+        )}
+      </div>
+      {confirming && (
+        // Floats, so that the buttons below do not jump when it comes and goes.
+        <p
+          role="alert"
+          className="pointer-events-none absolute inset-x-0 top-full z-20 mt-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold break-keep text-rose-900 shadow-lg"
+        >
+          {t('day.deleteConfirm', { day, count: dayItemCount })}
+        </p>
+      )}
+    </div>
+  );
+}
+
+const QUICK_ADD = [
+  { kind: 'general', label: 'quickAdd.item', style: 'bg-rose-600 text-white hover:bg-rose-700' },
+  { kind: 'flight', label: 'quickAdd.flight', style: 'bg-sky-100 text-sky-900 hover:bg-sky-200' },
+  {
+    kind: 'hotel',
+    label: 'quickAdd.hotel',
+    style: 'bg-indigo-100 text-indigo-900 hover:bg-indigo-200',
+  },
+] as const;
+
+function QuickAddButtons({ onAdd }: { onAdd: (kind: ItemKind) => void }) {
+  const { t } = useLocale();
+  return (
+    <div role="group" aria-label={t('quickAdd.label')} className="grid w-full grid-cols-3 gap-1.5">
+      {QUICK_ADD.map(({ kind, label, style }) => (
+        <button
+          key={kind}
+          type="button"
+          onClick={() => onAdd(kind)}
+          className={`min-h-10 rounded-xl px-1 text-sm font-bold whitespace-nowrap shadow-sm transition-colors ${style} ${FOCUS_RING}`}
+        >
+          {t(label)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function EmptyCard({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="mt-1 mb-4 flex flex-col items-center gap-3 rounded-3xl border border-dashed border-slate-300 bg-linear-to-br from-sky-50 to-rose-50 px-4 py-6 text-center">
+      <span aria-hidden className="text-4xl">
+        🧭
+      </span>
+      <p className="text-sm font-semibold break-keep text-slate-700">{children}</p>
+      {actions}
+    </div>
+  );
+}
+
+/** What a new trip starts from: a first stop, or the template of a region. */
+function EmptyTrip({
+  onAdd,
+  onSelectTemplate,
+}: { onAdd: (kind: ItemKind) => void } & Pick<ItineraryPanelProps, 'onSelectTemplate'>) {
+  const { locale, t } = useLocale();
+  return (
+    <>
+      <EmptyCard actions={<QuickAddButtons onAdd={onAdd} />}>{EMPTY_TITLE[locale]}</EmptyCard>
+      <h2 className="mb-3 text-sm font-bold break-keep text-slate-900">
+        {t('empty.templatesTitle')}
+      </h2>
+      <TemplateList startFresh onApply={onSelectTemplate} />
+    </>
+  );
+}
+
+function RouteConnector({ from, to }: { from: ItineraryItem; to: ItineraryItem }) {
+  const { locale, t } = useLocale();
+  const { emoji } = TRANSPORT_META[to.transport];
+  const label = localizedLabel(TRANSPORT_META[to.transport], locale);
+  return (
+    <div className="ml-6 flex min-h-10 items-center gap-2">
+      <span className="self-stretch border-l-2 border-dotted border-slate-300" />
+      <span
+        title={label}
+        className="my-1.5 min-w-0 rounded-xl bg-slate-200/60 px-2.5 py-1 text-xs leading-snug font-medium break-keep text-slate-700"
+      >
+        <span aria-hidden>{emoji}</span> {to.routeSummary || label}
+      </span>
+      <a
+        href={buildGoogleMapsDirectionsUrl(from, to, to.transport, locale)}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(event) => event.stopPropagation()}
+        aria-label={t('item.directionsLabel', { from: from.locationName, to: to.locationName })}
+        title={t('item.directionsHint')}
+        className={`ml-auto text-slate-500 ${MAP_LINK}`}
+      >
+        {t('item.directions')} <span aria-hidden>↗</span>
+      </a>
+    </div>
+  );
+}
+
+/** Without a Google query the exact GPS spot beats the name, which may be private wording. */
+function getPlaceUrl(item: ItineraryItem, locale: Locale): string {
+  const { googleQuery, locationName, lat, lng } = item;
+  const hasGps = lat !== undefined && lng !== undefined;
+  return buildGoogleMapsPlaceUrl(googleQuery || (hasGps ? '' : locationName), lat, lng, locale);
+}
+
+interface StopCardProps
+  extends Pick<
+    ItineraryPanelProps,
+    | 'trip'
+    | 'onSelectItem'
+    | 'onEditItem'
+    | 'onDeleteItem'
+    | 'onMoveItem'
+    | 'onMoveItemToDay'
+    | 'onToggleComplete'
+  > {
+  item: ItineraryItem;
+  sequence: number;
+  isSelected: boolean;
+  isFirst: boolean;
+  isLast: boolean;
+}
+
+function StopCard({
+  trip,
+  item,
+  sequence,
+  isSelected,
+  isFirst,
+  isLast,
+  onSelectItem,
+  onEditItem,
+  onDeleteItem,
+  onMoveItem,
+  onMoveItemToDay,
+  onToggleComplete,
+}: StopCardProps) {
+  const { locale, t } = useLocale();
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  const color = getDayColor(item.day);
+  const category = CATEGORY_META[item.category];
+  const region = REGION_META[item.region];
+  const flight = item.flightMeta && formatFlight(item.flightMeta);
+  const hotel = item.hotelMeta && formatHotel(item.hotelMeta, t);
+
+  // Keyboard users select through the title button, whose click bubbles up to the card.
+  return (
+    <article
+      data-item-id={item.id}
+      onClick={() => onSelectItem(item)}
+      className={`group cursor-pointer rounded-2xl border p-3 transition-[background-color,border-color,box-shadow] ${
+        isSelected
+          ? 'bg-white shadow-lg'
+          : 'border-slate-200/80 bg-white/70 hover:border-slate-300 hover:bg-white hover:shadow-md'
+      }`}
+      style={isSelected ? { borderColor: color, boxShadow: `0 0 0 2px ${color}55` } : undefined}
+    >
+      <div className="flex items-center gap-2">
+        <span
+          className="rounded-lg px-1.5 py-0.5 text-xs font-extrabold text-slate-950 tabular-nums"
+          style={{ backgroundColor: color }}
+        >
+          #{sequence}
+        </span>
+        <span className="text-sm font-bold text-slate-800 tabular-nums">
+          {item.time || t('item.timeUndecided')}
+        </span>
+        <span
+          className="rounded-full px-2 py-0.5 text-xs font-semibold"
+          style={{
+            backgroundColor: `${category.color}1f`,
+            color: `color-mix(in srgb, ${category.color} 50%, #0f172a)`,
+          }}
+        >
+          {localizedLabel(category, locale)}
+        </span>
+        <button
+          type="button"
+          aria-pressed={item.completed === true}
+          aria-label={t('item.doneLabel', { title: item.title })}
+          title={t(item.completed ? 'item.markUndone' : 'item.markDone')}
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggleComplete(item.id);
+          }}
+          className={`-my-1 -mr-1 ml-auto grid size-9 shrink-0 place-items-center rounded-full ${FOCUS_RING}`}
+        >
+          <span
+            className={`grid size-6 place-items-center rounded-full border-2 transition-colors ${
+              item.completed
+                ? 'border-emerald-600 bg-emerald-600 text-white'
+                : 'border-slate-300 bg-white text-transparent hover:border-emerald-500 hover:text-emerald-500'
+            }`}
+          >
+            <Check className="size-3.5" strokeWidth={3} aria-hidden />
+          </span>
+        </button>
+      </div>
+
+      <button
+        type="button"
+        aria-pressed={isSelected}
+        className={`mt-1.5 block w-full cursor-pointer rounded text-left text-base leading-snug font-bold break-keep ${FOCUS_RING} ${
+          item.completed ? 'text-slate-500 line-through' : 'text-slate-900'
+        }`}
+      >
+        {item.title}
+      </button>
+
+      <div className="mt-1 flex items-center gap-1 text-sm text-slate-600">
+        <MapPin className="size-3.5 shrink-0" style={{ color: region.color }} aria-hidden />
+        <span className="min-w-0 truncate">{item.locationName}</span>
+        <span className="ml-1 shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-600">
+          <span aria-hidden>{region.badge}</span> {localizedLabel(region, locale)}
+        </span>
+        <a
+          href={getPlaceUrl(item, locale)}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(event) => event.stopPropagation()}
+          aria-label={t('item.mapLabel', { place: item.locationName })}
+          title={t('item.mapHint')}
+          className={`-mr-1 ml-auto ${MAP_LINK} ${isSelected ? 'text-sky-700' : 'text-slate-500'}`}
+        >
+          {t('item.map')} <span aria-hidden>↗</span>
+        </a>
+      </div>
+
+      {flight && (
+        <p className="mt-2 w-fit max-w-full rounded-xl border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-bold break-words text-sky-900 tabular-nums">
+          <span aria-hidden>✈️</span> {flight}
+          {(item.flightMeta?.airline || item.flightMeta?.departureTime) && (
+            <span className="block font-medium text-sky-800">
+              {[
+                item.flightMeta.flightNumber && item.flightMeta.airline,
+                item.flightMeta.departureTime &&
+                  t('item.departs', { time: item.flightMeta.departureTime }),
+                item.time && t('item.arrives', { time: item.time }),
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+          )}
+        </p>
+      )}
+      {hotel && (
+        <p className="mt-2 w-fit max-w-full rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-bold break-words text-indigo-900 tabular-nums">
+          <span aria-hidden>🏨</span> {hotel}
+        </p>
+      )}
+      {isSelected && item.hotelMeta?.address && (
+        <p className="mt-1.5 px-0.5 text-xs leading-relaxed break-words text-slate-600 select-text">
+          {item.hotelMeta.address}
+        </p>
+      )}
+
+      {item.memo && (
+        <div className="mt-2 rounded-xl bg-amber-50/80 px-2.5 py-1.5">
+          <p
+            className={`text-sm leading-relaxed break-words text-slate-700 ${
+              isSelected ? 'whitespace-pre-line' : 'line-clamp-2'
+            }`}
+          >
+            {item.memo}
+          </p>
+        </div>
+      )}
+
+      <div className="mt-1.5 -mb-1 flex min-h-9 items-center justify-between gap-2">
+        <div className="min-w-0 leading-tight tabular-nums">
+          {item.cost > 0 ? (
+            <>
+              <p className="text-sm font-bold text-slate-900">
+                {item.currency === 'JPY' ? formatJPY(item.cost) : formatKRW(item.cost)}
+              </p>
+              <p className="text-xs text-slate-500">
+                {t('item.approx', {
+                  amount:
+                    item.currency === 'JPY'
+                      ? formatKRW(toKRW(item.cost, 'JPY', trip.exchangeRate))
+                      : formatJPY(toJPY(item.cost, 'KRW', trip.exchangeRate)),
+                })}
+              </p>
+            </>
+          ) : (
+            <p className="text-xs text-slate-500">{t('item.free')}</p>
+          )}
+        </div>
+
+        <div
+          onClick={(event) => event.stopPropagation()}
+          className={`-mr-1.5 flex shrink-0 transition-opacity ${
+            isSelected
+              ? ''
+              : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100'
+          }`}
+        >
+          {trip.dayCount > 1 && (
+            <select
+              value={item.day}
+              onChange={(event) => onMoveItemToDay(item.id, Number(event.target.value))}
+              aria-label={`${item.title} · ${MOVE_TO_DAY[locale]}`}
+              title={MOVE_TO_DAY[locale]}
+              className={`my-1 mr-0.5 h-7 cursor-pointer rounded-lg border border-slate-200 bg-white px-1 text-xs font-bold text-slate-700 hover:border-slate-400 ${FOCUS_RING}`}
+            >
+              {Array.from({ length: trip.dayCount }, (_, index) => (
+                <option key={index} value={index + 1}>
+                  {t('day.tiny', { day: index + 1 })}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            disabled={isFirst}
+            onClick={() => onMoveItem(item.id, 'up')}
+            aria-label={t('item.moveUpLabel', { title: item.title })}
+            title={t('item.moveUp')}
+            className={ICON_BUTTON}
+          >
+            <ArrowUp className="size-4" aria-hidden />
+          </button>
+          <button
+            type="button"
+            disabled={isLast}
+            onClick={() => onMoveItem(item.id, 'down')}
+            aria-label={t('item.moveDownLabel', { title: item.title })}
+            title={t('item.moveDown')}
+            className={ICON_BUTTON}
+          >
+            <ArrowDown className="size-4" aria-hidden />
+          </button>
+          <button
+            type="button"
+            onClick={() => onEditItem(item)}
+            aria-label={t('item.editLabel', { title: item.title })}
+            title={t('common.edit')}
+            className={ICON_BUTTON}
+          >
+            <Pencil className="size-4" aria-hidden />
+          </button>
+          {/* One element for both states, so focus survives the first press and blur cancels. */}
+          <button
+            type="button"
+            onClick={() => (confirmingDelete ? onDeleteItem(item.id) : setConfirmingDelete(true))}
+            onBlur={() => setConfirmingDelete(false)}
+            onMouseLeave={() => setConfirmingDelete(false)}
+            aria-label={t(confirmingDelete ? 'item.deleteConfirmLabel' : 'item.deleteLabel', {
+              title: item.title,
+            })}
+            title={t(confirmingDelete ? 'item.deleteConfirmHint' : 'common.delete')}
+            className={
+              confirmingDelete
+                ? `h-9 shrink-0 rounded-xl bg-rose-600 px-2.5 text-xs font-bold text-white ${FOCUS_RING}`
+                : `${ICON_BUTTON_BASE} hover:bg-rose-50 hover:text-rose-600`
+            }
+          >
+            {confirmingDelete ? t('item.deleteConfirm') : <Trash2 className="size-4" aria-hidden />}
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
