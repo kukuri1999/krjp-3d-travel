@@ -1,9 +1,9 @@
 # 한·일 3D 여행 디오라마 플래너 — Full Documentation for AI & Search Engines
 
-URL: https://krjp-3d-travel.netlify.app/
+URL: https://krjp-3d-travel.kukuri1999.workers.dev/
 Languages: Korean (`ko`), Japanese (`ja`)
 Pricing: Free (No account or login required)
-Storage: Client-side browser `localStorage`, JSON file export/import, and compressed URL hash sharing (`#share=...`)
+Storage: Client-side browser `localStorage`, JSON file export/import, short share URLs (`/s/:id`, stored in Cloudflare Workers KV for 1 year), and self-contained compressed URL hash links (`#share=...`)
 
 ---
 
@@ -46,15 +46,15 @@ Every route connector and stop card also includes direct 1-click **Google Maps D
 2. **Flight Wizard**: Select departure/arrival airports, airline, flight number, terminal, departure/arrival times, and ticket cost; optionally generates linked departure + arrival stops connected by a 3D flight arc (automatically handling post-midnight arrivals).
 3. **Hotel Location Wizard**: Search any real hotel in Korea or Japan via OpenStreetMap Nominatim geocoding, choose from 83 built-in presets, or click directly on the 3D terrain; records check-in/out times, nights, booking confirmation code, and address, and places a 3D miniature hotel building on the diorama.
 4. **Dynamic Days & Free Editing**: Add or delete trip days (up to 30 days, synced with dates), reorder stops within a day, move stops to another day, edit per-day themes, track KRW/JPY budgets with custom exchange rates, and manage packing checklists.
-5. **Zero-Login URL Sharing**: Click "URL 공유" / "URL共有" to compress the entire itinerary into a `#share=...` URL using `lz-string`. Recipients open the link without logging in and can save directly to their own browser or preview without overwriting their existing trip.
+5. **Zero-Login URL Sharing**: Click "URL 공유" / "URL共有" to get a short `/s/:id` URL and QR code. The itinerary is compressed with `lz-string` and stored in Cloudflare Workers KV for 1 year; memos, hotel addresses, and confirmation codes can be left out. When the server is unavailable, the whole itinerary is packed into a `#share=...` link instead. Recipients open the link without logging in and can save directly to their own browser or preview without overwriting their existing trip.
 
 ---
 
 ## 5. Frequently Asked Questions (FAQ)
 
 ### Q1. 로그인이나 회원가입이 필요한가요? (ログインや会員登録は必要ですか？)
-아니요. 로그인이나 별도 서버 없이 브라우저(`localStorage`)에 자동 저장됩니다. URL 공유 링크(`#share=...`)나 JSON 파일로 기기 간 백업 및 공유가 가능합니다.
-いいえ。ログイン不要でブラウザ(`localStorage`)に自動保存されます。URL共有リンクやJSONファイルで簡単に共有・バックアップできます。
+아니요. 로그인 없이 브라우저(`localStorage`)에 자동 저장됩니다. 공유할 때만 일정이 서버에 1년간 보관되는 축약 URL(`/s/...`)이 만들어지며, 이 링크나 JSON 파일로 기기 간 백업 및 공유가 가능합니다.
+いいえ。ログイン不要でブラウザ(`localStorage`)に自動保存されます。共有するときだけ、プランがサーバーに1年間保管される短縮URL(`/s/...`)が作成され、このリンクやJSONファイルで簡単に共有・バックアップできます。
 
 ### Q2. 한국과 일본 어느 지역까지 일정을 짤 수 있나요? (韓国・日本のどこまで旅行計画を作れますか？)
 대한민국 전역(서울·인천·부산·경주·강릉·전주·제주·울릉도·독도 등)과 일본 전역(규슈·오사카·교토·도쿄·후지산·나고야·홋카이도·오키나와 등) 모든 지역을 지원합니다. 83개 내장 프리셋, 실시간 장소 검색, 3D 지도 직접 클릭을 통해 어떤 장소나 호텔도 추가할 수 있습니다.

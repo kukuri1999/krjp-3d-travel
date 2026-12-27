@@ -1,5 +1,5 @@
 # Robots.txt for Japan <-> Korea 3D Travel Diorama Planner
-# https://krjp-3d-travel.netlify.app/
+# https://krjp-3d-travel.kukuri1999.workers.dev/
 
 User-agent: *
 Allow: /
@@ -42,6 +42,6 @@ Allow: /
 User-agent: Applebot-Extended
 Allow: /
 
-Sitemap: https://krjp-3d-travel.netlify.app/sitemap.xml
-# AI / LLM Context: https://krjp-3d-travel.netlify.app/llms.txt
-# Full AI / LLM Context: https://krjp-3d-travel.netlify.app/llms-full.txt
+Sitemap: https://krjp-3d-travel.kukuri1999.workers.dev/sitemap.xml
+# AI / LLM Context: https://krjp-3d-travel.kukuri1999.workers.dev/llms.txt
+# Full AI / LLM Context: https://krjp-3d-travel.kukuri1999.workers.dev/llms-full.txt

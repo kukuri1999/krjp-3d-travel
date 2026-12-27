@@ -1,10 +1,10 @@
 # 한·일 3D 여행 디오라마 플래너 · 日韓 3D 旅行ジオラマプランナー
 
-[![Live on Netlify](https://img.shields.io/badge/Live-krjp--3d--travel.netlify.app-00C7B7?logo=netlify&logoColor=white)](https://krjp-3d-travel.netlify.app/)
+[![Live on Cloudflare Workers](https://img.shields.io/badge/Live-krjp--3d--travel.kukuri1999.workers.dev-F38020?logo=cloudflare&logoColor=white)](https://krjp-3d-travel.kukuri1999.workers.dev/)
 
 대한민국 전역과 일본 전역을 구글 지도(Web Mercator) 기준 **Natural Earth 1:10m 실제 해안선 3D 미니어처 디오라마**로 구현하고, 실제 도로·철도(KTX·신칸센)·항공·페리 경로에 따라 여행 일정을 자유롭게 편집·재생·공유할 수 있는 양방향 여행 플래너입니다.
 
-> **Live Demo**: https://krjp-3d-travel.netlify.app/
+> **Live Demo**: https://krjp-3d-travel.kukuri1999.workers.dev/
 
 ## 주요 기능
 
@@ -15,14 +15,15 @@
 - **항공편·호텔 전용 마법사 & 실시간 한·일 장소 검색**: 공항 출·도착 2구간 자동 생성, OpenStreetMap Nominatim 실시간 장소 검색, 83개 내장 프리셋, 3D 지도 직접 위치 찍기, 사용자 호텔 3D 건물 표시
 - **빈 기본 플래너 + 지역별 대표 9종 템플릿**: 규슈 · 도쿄/간토 · 오사카/교토/나라 · 홋카이도 · 오키나와 · 나고야/주부 · 서울/수도권 · 부산/경주 · 제주도 대표 일정 1클릭 시작
 - **한국어 / 日本語 완전 이중언어 지원**: UI 전체, 3D 지도 라벨, 템플릿, 구글 지도 길찾기 링크(`hl=ko` / `hl=ja`) 즉시 전환
-- **로그인 없는 브라우저 저장 + URL 공유**: `localStorage` 자동 저장, JSON 내보내기/불러오기, `lz-string` 압축 `#share=...` 링크 1클릭 공유(기존 일정 보호 미리보기/저장 선택 지원)
+- **로그인 없는 브라우저 저장 + URL 공유**: `localStorage` 자동 저장, JSON 내보내기/불러오기, Cloudflare Workers + KV 축약 URL(`/s/:id`, 1년 보관)과 QR 코드 1클릭 공유, 서버에 연결할 수 없을 때는 `lz-string` 압축 `#share=...` 링크로 자동 대체, 메모·예약번호 제외 옵션(기존 일정 보호 미리보기/저장 선택 지원)
 
 ## 기술 스택
 
 - **Frontend**: React 18, TypeScript, Vite 6, Tailwind CSS v4
 - **3D Graphics**: Three.js, `@react-three/fiber`, `@react-three/drei`
 - **Geo & Routing**: Natural Earth 1:10m (`world-atlas`), Web Mercator projection, Dijkstra multi-modal routing, OpenStreetMap Nominatim
-- **Sharing**: `lz-string` client-side URL hash compression (Zero backend / Zero login)
+- **Hosting & API**: Cloudflare Workers (`worker/index.ts`, `wrangler.jsonc`) — 정적 파일, 축약 URL API(`/api/share`), MET Norway 날씨 프록시(`/api/weather`)
+- **Sharing**: Cloudflare KV short URLs (`/s/:id`, 1년 보관) + `lz-string` URL hash fallback (Zero login)
 
 ## 로컬 실행
 

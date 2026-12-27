@@ -39,7 +39,14 @@ import type {
   TripLibrary,
   TripTemplateId,
 } from './types/trip';
-import { clearShareHash, decodeTripFromHash, hasShareHash } from './utils/shareUrl';
+import {
+  clearShareLocation,
+  decodeTripFromHash,
+  fetchTripFromShortId,
+  getShortShareIdFromLocation,
+  hasShareHash,
+  ShareLinkError,
+} from './utils/shareUrl';
 import {
   addTripToLibrary,
   deleteTripFromLibrary,
@@ -1171,7 +1178,7 @@ export default function App() {
   const leavePreview = () => {
     setPreviewTrip(null);
     setIncomingTrip(null);
-    clearShareHash();
+    clearShareLocation();
   };
 
   const handleSelectTrip = (entryId: string) => {
@@ -1238,22 +1245,9 @@ export default function App() {
     showToast(t('share.loadedToast', { title: sharedTrip.title }));
   };
 
-  /** Reads the address bar. The link stays there until the user has decided. */
-  const openShareLink = useLatestCallback(() => {
-    if (!hasShareHash()) return;
-    let decoded: TripData | null = null;
-    try {
-      decoded = decodeTripFromHash(window.location.hash, locale);
-    } catch (error) {
-      console.warn('Could not open the share link.', error);
-    }
-    if (!decoded) {
-      clearShareHash();
-      showToast(t('share.invalidLink'), 'error');
-      return;
-    }
-
-    const sharedTrip = localizeTrip(decoded, locale);
+  /** Opens a trip from a link. The link stays in the address bar until the user has decided. */
+  const receiveSharedTrip = useLatestCallback((received: TripData) => {
+    const sharedTrip = localizeTrip(received, locale);
     if (library.entries.some((entry) => entry.trip.items.length > 0)) {
       setIsTourPlaying(false);
       setIncomingTrip(sharedTrip);
@@ -1263,10 +1257,62 @@ export default function App() {
     }
   });
 
+  const reportShareFailure = useLatestCallback((error: unknown) => {
+    console.warn('Could not open the share link.', error);
+    if (error instanceof ShareLinkError) {
+      clearShareLocation();
+      showToast(error.message, 'error');
+    } else {
+      // The server was out of reach. The link stays, so reloading the page tries again.
+      showToast(LOAD_FAILED[locale], 'error');
+    }
+  });
+
+  const shareRequestRef = useRef<AbortController | null>(null);
+
+  /** Reads the address bar. */
+  const openShareLink = useLatestCallback(() => {
+    shareRequestRef.current?.abort();
+    const shortId = getShortShareIdFromLocation();
+    if (shortId) {
+      const controller = new AbortController();
+      const { signal } = controller;
+      shareRequestRef.current = controller;
+      fetchTripFromShortId(shortId, locale, signal).then(
+        (received) => {
+          if (!signal.aborted) receiveSharedTrip(received);
+        },
+        (error: unknown) => {
+          if (!signal.aborted) reportShareFailure(error);
+        },
+      );
+      return;
+    }
+
+    if (!hasShareHash()) return;
+    let decoded: TripData | null = null;
+    try {
+      decoded = decodeTripFromHash(window.location.hash, locale);
+    } catch (error) {
+      console.warn('Could not open the share link.', error);
+    }
+    if (!decoded) {
+      clearShareLocation();
+      showToast(t('share.invalidLink'), 'error');
+      return;
+    }
+    receiveSharedTrip(decoded);
+  });
+
   useEffect(() => {
     openShareLink();
     window.addEventListener('hashchange', openShareLink);
-    return () => window.removeEventListener('hashchange', openShareLink);
+    window.addEventListener('popstate', openShareLink);
+    return () => {
+      window.removeEventListener('hashchange', openShareLink);
+      window.removeEventListener('popstate', openShareLink);
+      shareRequestRef.current?.abort();
+    };
   }, [openShareLink]);
 
   const returnToOwnTrip = () => {

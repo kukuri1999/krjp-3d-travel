@@ -14,11 +14,15 @@ import { latLonToScene } from './geo';
 import { parseImportedTrip } from './storage';
 
 /*
- * A whole trip packed into the hash of a link. Browsers never send the hash to a server, so sharing
- * needs neither an account nor a backend.
+ * A whole trip packed into the hash of a link. Browsers never send the hash to a server, so these
+ * links work without an account or a backend.
+ *
+ * Where the Cloudflare Worker (`worker/index.ts`) is available, it can store the same payload for a
+ * year and hand out a short `/s/:id` link instead.
  */
 
 export const SHARE_HASH_PREFIX = '#share=';
+export const SHORT_SHARE_PATH_PREFIX = '/s/';
 
 /** Raise this when the short keys below change their meaning. */
 const PAYLOAD_VERSION = 1;
@@ -228,7 +232,9 @@ export function encodeTripToShareHash(
 /** Link that opens this planner with the trip. */
 export function buildShareUrl(trip: TripData, options?: ShareEncodeOptions): string {
   const { origin, pathname } = window.location;
-  return `${origin}${pathname}${encodeTripToShareHash(trip, options)}`;
+  // Behind a short link, the hash would be ignored in favour of the trip that link stands for.
+  const path = getShortShareIdFromLocation(pathname) ? '/' : pathname;
+  return `${origin}${path}${encodeTripToShareHash(trip, options)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -320,8 +326,147 @@ export function decodeTripFromHash(hash: string, locale: Locale = 'ko'): TripDat
 }
 
 // ---------------------------------------------------------------------------
+// Short links
+// ---------------------------------------------------------------------------
+
+const SHARE_API_PATH = '/api/share';
+const CREATE_TIMEOUT_MS = 5000;
+const FETCH_TIMEOUT_MS = 7000;
+const DEFAULT_EXPIRY_DAYS = 365;
+
+/** A share link that cannot be opened, with a message for the user. Trying again will not help. */
+export class ShareLinkError extends Error {}
+
+export interface ShortShareResult {
+  url: string;
+  id?: string;
+  isShort: boolean;
+  expiresInDays?: number;
+}
+
+interface ApiResponse {
+  status: number;
+  /** Null unless the request succeeded with a JSON object. */
+  data: JsonObject | null;
+}
+
+function parseJsonObject(text: string): JsonObject | null {
+  try {
+    const data: unknown = JSON.parse(text);
+    return isRecord(data) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Rejects only when there is no answer: offline, timed out or aborted. */
+async function requestApi(
+  path: string,
+  init: RequestInit,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<ApiResponse> {
+  signal?.throwIfAborted();
+  const controller = new AbortController();
+  const abort = () => controller.abort(signal?.reason);
+  const timer = setTimeout(
+    () => controller.abort(new DOMException('The request timed out.', 'TimeoutError')),
+    timeoutMs,
+  );
+  signal?.addEventListener('abort', abort, { once: true });
+  try {
+    const response = await fetch(path, { ...init, signal: controller.signal });
+    const { ok, status, headers } = response;
+    // Hosts without the API may answer any path with the app's HTML page and status 200.
+    const isJson = headers.get('Content-Type')?.includes('application/json') ?? false;
+    return { status, data: ok && isJson ? parseJsonObject(await response.text()) : null };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
+  }
+}
+
+/**
+ * Stores the trip on the server for a short link. Never rejects: without the server, the result is
+ * the long link that holds the trip itself.
+ */
+export async function createShortShareUrl(
+  trip: TripData,
+  options?: ShareEncodeOptions,
+  signal?: AbortSignal,
+): Promise<ShortShareResult> {
+  const payload = encodeTripToShareHash(trip, options).slice(SHARE_HASH_PREFIX.length);
+  const fallbackUrl = buildShareUrl(trip, options);
+  try {
+    const { data } = await requestApi(
+      SHARE_API_PATH,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payload }),
+      },
+      CREATE_TIMEOUT_MS,
+      signal,
+    );
+    const { id, url, expiresInDays } = data ?? {};
+    if (
+      typeof id === 'string' &&
+      typeof url === 'string' &&
+      url.includes(SHORT_SHARE_PATH_PREFIX)
+    ) {
+      return {
+        url,
+        id,
+        isShort: true,
+        expiresInDays: typeof expiresInDays === 'number' ? expiresInDays : DEFAULT_EXPIRY_DAYS,
+      };
+    }
+  } catch {
+    // The long link works without the server.
+  }
+  return { url: fallbackUrl, isShort: false };
+}
+
+/**
+ * The trip behind a short link. Rejects with a ShareLinkError when there is no such trip, and with
+ * the error of `fetch` when the server could not be reached.
+ */
+export async function fetchTripFromShortId(
+  id: string,
+  locale: Locale = 'ko',
+  signal?: AbortSignal,
+): Promise<TripData> {
+  const { status, data } = await requestApi(
+    `${SHARE_API_PATH}/${encodeURIComponent(id)}`,
+    {},
+    FETCH_TIMEOUT_MS,
+    signal,
+  );
+  if (status === 404) throw new ShareLinkError(translate(locale, 'share.notFound'));
+  let trip: TripData | null = null;
+  if (typeof data?.payload === 'string') {
+    try {
+      trip = decodeTripFromHash(SHARE_HASH_PREFIX + data.payload, locale);
+    } catch (error) {
+      console.warn('Could not read the shared trip.', error);
+    }
+  }
+  if (!trip) throw new ShareLinkError(translate(locale, 'share.invalidLink'));
+  return trip;
+}
+
+// ---------------------------------------------------------------------------
 // Browser
 // ---------------------------------------------------------------------------
+
+const SHORT_SHARE_PATH = /^\/s\/([a-z0-9]{6,12})\/?$/i;
+
+/** The id of a short link, or null on any other page. */
+export function getShortShareIdFromLocation(
+  pathname: string = window.location.pathname,
+): string | null {
+  return SHORT_SHARE_PATH.exec(pathname)?.[1] ?? null;
+}
 
 /** True for a share link. Looks at the address bar unless a hash is given. */
 export function hasShareHash(hash: string = window.location.hash): boolean {
@@ -331,6 +476,15 @@ export function hasShareHash(hash: string = window.location.hash): boolean {
 /** Takes the trip out of the address bar without reloading the page. */
 export function clearShareHash(): void {
   window.history.replaceState(null, '', window.location.pathname + window.location.search);
+}
+
+/** Takes either kind of share link out of the address bar without reloading the page. */
+export function clearShareLocation(): void {
+  if (getShortShareIdFromLocation()) {
+    window.history.replaceState(null, '', '/' + window.location.search);
+  } else if (hasShareHash()) {
+    clearShareHash();
+  }
 }
 
 /** Copying for pages without clipboard access, such as plain HTTP or a sandboxed frame. */

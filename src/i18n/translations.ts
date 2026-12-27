@@ -467,7 +467,10 @@ const KO = {
   'share.copied': '공유 링크를 복사했습니다',
   'share.copyFailed': '자동으로 복사하지 못했어요. 링크를 직접 선택해 복사해 주세요.',
   'share.stats': '{days}일 · 일정 {items}곳 · 링크 {length}자',
-  'share.noLoginNote': '로그인도 서버 저장도 없어요. 대신 링크를 가진 사람은 메모, 주소, 예약 번호까지 볼 수 있으니 믿을 수 있는 사람에게만 보내세요.',
+  'share.noLoginNote': '로그인 없이 일정이 링크 안에 그대로 담겨요. 링크를 가진 사람은 메모, 주소, 예약 번호까지 볼 수 있으니 믿을 수 있는 사람에게만 보내세요.',
+  'share.shortBadge': '축약 URL · 1년 보관',
+  'share.creatingShort': '축약 URL 생성 중...',
+  'share.notFound': '만료되었거나 존재하지 않는 공유 링크예요.',
   'share.incomingTitle': '공유받은 여행 일정이 있어요',
   'share.incomingDesc':
     '“{title}” ({days}일 · 일정 {items}곳)을 어떻게 할까요? 저장하면 기존 일정을 유지한 채 내 여행 보관함에 새 여행으로 추가돼요.',
@@ -478,9 +481,9 @@ const KO = {
   'share.returnToMine': '내 일정으로 돌아가기',
   'share.loadedToast': '공유받은 “{title}” 일정을 불러왔습니다',
   'share.invalidLink': '공유 링크가 잘렸거나 손상되어 열 수 없어요. 링크를 다시 받아 주세요.',
-  'share.compactToggle': '짧은 링크 (메모·예약번호 제외)',
+  'share.compactToggle': '개인 메모 · 예약번호 제외 (프라이버시/단축)',
   'share.qrTitle': '모바일 QR 코드 스캔',
-  'share.qrTooLong': '링크가 길어 QR 코드를 만들 수 없어요. 위 "짧은 링크"를 켜면 QR 코드가 생성됩니다.',
+  'share.qrTooLong': '링크가 길어 QR 코드를 만들 수 없어요. 위 "개인 메모 · 예약번호 제외"를 켜면 링크가 짧아져요.',
   'share.openInNewTab': '새 탭에서 테스트',
 
   // Empty planner
@@ -1069,7 +1072,10 @@ const JA: Record<TranslationKey, string> = {
   'share.copied': '共有リンクをコピーしました',
   'share.copyFailed': '自動でコピーできませんでした。リンクを選択してコピーしてください。',
   'share.stats': '{days}日間・予定{items}件・リンク{length}文字',
-  'share.noLoginNote': 'ログインもサーバー保存も不要です。リンクを持つ人はメモ、住所、予約番号まで見られるので、信頼できる相手にだけ送りましょう。',
+  'share.shortBadge': '短縮URL・1年間保管',
+  'share.creatingShort': '短縮URLを作成中...',
+  'share.notFound': '期限切れか存在しない共有リンクです。',
+  'share.noLoginNote': 'ログイン不要で、プランはリンクの中にそのまま入ります。リンクを持つ人はメモ、住所、予約番号まで見られるので、信頼できる相手にだけ送りましょう。',
   'share.incomingTitle': '共有された旅行プランが届いています',
   'share.incomingDesc':
     '「{title}」（{days}日間・予定{items}件）をどうしますか？ 保存すると、既存のプランを残したままマイ旅行ライブラリに新しい旅行として追加されます。',
@@ -1080,9 +1086,9 @@ const JA: Record<TranslationKey, string> = {
   'share.returnToMine': '自分のプランに戻る',
   'share.loadedToast': '共有された「{title}」を読み込みました',
   'share.invalidLink': '共有リンクが途中で切れているか壊れているため開けません。もう一度リンクを送ってもらってください。',
-  'share.compactToggle': '短縮リンク（メモ・予約番号を除く）',
+  'share.compactToggle': 'メモ・予約番号を除く（プライバシー/短縮）',
   'share.qrTitle': 'スマホでQRコード読み取り',
-  'share.qrTooLong': 'リンクが長いためQRコードを作成できません。上の「短縮リンク」をオンにしてください。',
+  'share.qrTooLong': 'リンクが長いためQRコードを作成できません。上の「メモ・予約番号を除く」をオンにするとリンクが短くなります。',
   'share.openInNewTab': '新しいタブで確認',
 
   // Empty planner

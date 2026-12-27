@@ -1,11 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { CalendarDays, Copy, Download, Eye, Info, MapPin, X } from 'lucide-react';
+import { CalendarDays, Copy, Download, Eye, Info, LoaderCircle, MapPin, X } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useLatestCallback } from '../../hooks/useLatestCallback';
 import { useLocale } from '../../i18n/LocaleContext';
 import type { Locale, TripData } from '../../types/trip';
-import { buildShareUrl, copyToClipboard } from '../../utils/shareUrl';
+import { buildShareUrl, copyToClipboard, createShortShareUrl } from '../../utils/shareUrl';
+import type { ShortShareResult } from '../../utils/shareUrl';
 
 export interface ShareModalProps {
   isOpen: boolean;
@@ -24,8 +25,6 @@ export interface IncomingShareModalProps {
   onKeepMine: () => void;
 }
 
-/** Trips whose full link is longer than this open with the short link, so that a QR code fits. */
-const AUTO_COMPACT_LENGTH = 2400;
 /** A QR code holds 2,953 bytes at most. */
 const MAX_QR_LENGTH = 2800;
 const QR_MARGIN = 1;
@@ -33,16 +32,25 @@ const QR_MARGIN = 1;
 const QR_MIN_SIZE = 184;
 
 const COMPACT_DESC: Record<Locale, string> = {
-  ko: '일정과 이동 경로를 담은 짧은 링크예요. 메모, 숙소 주소, 예약번호와 아직 체크하지 않은 기본 준비물은 빠져요.',
-  ja: '予定と移動ルートを入れた短縮リンクです。メモ、宿の住所、予約番号、まだチェックしていない標準の持ち物は含まれません。',
+  ko: '일정과 이동 경로만 담은 링크예요. 메모, 숙소 주소, 예약번호와 아직 체크하지 않은 기본 준비물은 빠져요.',
+  ja: '予定と移動ルートだけを入れたリンクです。メモ、宿の住所、予約番号、まだチェックしていない標準の持ち物は含まれません。',
 };
 const COMPACT_PRIVACY_NOTE: Record<Locale, string> = {
-  ko: '로그인도 서버 저장도 없어요. 메모, 숙소 주소, 예약번호는 빠지지만, 링크를 가진 사람은 날짜, 장소, 비용을 볼 수 있어요.',
-  ja: 'ログインもサーバー保存も不要です。メモ、宿の住所、予約番号は含まれませんが、リンクを持つ人は日付、場所、費用を見られます。',
+  ko: '로그인 없이 일정이 링크 안에 그대로 담겨요. 메모, 숙소 주소, 예약번호는 빠지지만, 링크를 가진 사람은 날짜, 장소, 비용을 볼 수 있어요.',
+  ja: 'ログイン不要で、プランはリンクの中にそのまま入ります。メモ、宿の住所、予約番号は含まれませんが、リンクを持つ人は日付、場所、費用を見られます。',
+};
+/** Unlike the long link, the short one only works because the trip is stored on the server. */
+const SHORT_PRIVACY_NOTE: Record<Locale, string> = {
+  ko: '축약 URL을 만들기 위해 일정이 서버에 1년간 보관돼요. 링크를 가진 사람은 메모, 주소, 예약번호까지 볼 수 있으니, 공개하고 싶지 않다면 위의 제외 옵션을 켜 주세요.',
+  ja: '短縮URLを作成するため、プランはサーバーに1年間保管されます。リンクを持つ人はメモ、住所、予約番号まで見られるので、見せたくない場合は上の除外オプションをオンにしてください。',
+};
+const SHORT_COMPACT_PRIVACY_NOTE: Record<Locale, string> = {
+  ko: '축약 URL을 만들기 위해 일정이 서버에 1년간 보관돼요. 메모, 숙소 주소, 예약번호는 빠지지만, 링크를 가진 사람은 날짜, 장소, 비용을 볼 수 있어요.',
+  ja: '短縮URLを作成するため、プランはサーバーに1年間保管されます。メモ、宿の住所、予約番号は含まれませんが、リンクを持つ人は日付、場所、費用を見られます。',
 };
 const QR_TOO_MANY_STOPS: Record<Locale, string> = {
-  ko: '일정이 많아 짧은 링크로도 QR 코드에 다 담을 수 없어요. 위의 "링크 복사"로 공유해 주세요.',
-  ja: '予定が多く、短縮リンクでもQRコードに収まりません。上の「リンクをコピー」で共有してください。',
+  ko: '일정이 많아 메모를 빼도 QR 코드에 다 담을 수 없어요. 위의 "링크 복사"로 공유해 주세요.',
+  ja: '予定が多く、メモを除いてもQRコードに収まりません。上の「リンクをコピー」で共有してください。',
 };
 const COPIED: Record<Locale, string> = { ko: '복사 완료! ✓', ja: 'コピー完了 ✓' };
 const EMPTY_NOTE: Record<Locale, string> = {
@@ -69,30 +77,52 @@ const PRIMARY_BUTTON = `${SOLID_BUTTON} bg-rose-600 hover:bg-rose-700`;
 const SUCCESS_BUTTON = `${SOLID_BUTTON} bg-emerald-700 hover:bg-emerald-800`;
 const SECONDARY_BUTTON = `flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 ${FOCUS_RING}`;
 
-/** Shows the link that holds the whole trip. */
+/** Shows a link to the trip: a short one where the server can store it, else one that holds it. */
 export function ShareModal({ isOpen, ...props }: ShareModalProps) {
   return isOpen ? <ShareDialog {...props} /> : null;
 }
 
 function ShareDialog({ trip, onClose, onCopied }: Omit<ShareModalProps, 'isOpen'>) {
   const { locale, t } = useLocale();
-  const [omitMemos, setOmitMemos] = useState(
-    () => buildShareUrl(trip).length > AUTO_COMPACT_LENGTH,
+  const [omitMemos, setOmitMemos] = useState(false);
+  const fallbackUrl = useMemo(() => buildShareUrl(trip, { omitMemos }), [trip, omitMemos]);
+  /** The finished request, along with the long link it was made for. */
+  const [created, setCreated] = useState<{ fallbackUrl: string; result: ShortShareResult } | null>(
+    null,
   );
-  const url = useMemo(() => buildShareUrl(trip, { omitMemos }), [trip, omitMemos]);
-  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const result = created?.fallbackUrl === fallbackUrl ? created.result : null;
+  const isCreatingShort = result === null;
+  const isShort = result?.isShort ?? false;
+  const url = result?.url ?? fallbackUrl;
+  /** Belongs to one link. Whatever was copied before is not the link shown now. */
+  const [copyAttempt, setCopyAttempt] = useState<{ url: string; succeeded: boolean } | null>(null);
+  const lastCopy = copyAttempt?.url === url ? copyAttempt : null;
+  const copied = lastCopy?.succeeded === true;
   const urlRef = useRef<HTMLInputElement>(null);
-  const copied = copyState === 'copied';
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    createShortShareUrl(trip, { omitMemos }, signal).then((next) => {
+      if (!signal.aborted) setCreated({ fallbackUrl, result: next });
+    });
+    return () => controller.abort();
+  }, [trip, omitMemos, fallbackUrl]);
 
   const handleCopy = async () => {
-    if (await copyToClipboard(url)) {
-      setCopyState('copied');
-      onCopied();
-    } else {
-      setCopyState('failed');
-      urlRef.current?.select();
-    }
+    const succeeded = await copyToClipboard(url);
+    setCopyAttempt({ url, succeeded });
+    if (succeeded) onCopied();
+    else urlRef.current?.select();
   };
+
+  // While the short link is being made, the trip is already on its way to the server.
+  const privacyNote =
+    isShort || isCreatingShort
+      ? (omitMemos ? SHORT_COMPACT_PRIVACY_NOTE : SHORT_PRIVACY_NOTE)[locale]
+      : omitMemos
+        ? COMPACT_PRIVACY_NOTE[locale]
+        : t('share.noLoginNote');
 
   return (
     <ModalShell title={t('share.title')} closeOnBackdrop onDismiss={onClose}>
@@ -121,19 +151,28 @@ function ShareDialog({ trip, onClose, onCopied }: Omit<ShareModalProps, 'isOpen'
         <input
           type="checkbox"
           checked={omitMemos}
-          onChange={(event) => {
-            setOmitMemos(event.target.checked);
-            // Whatever was copied before is not the link shown now.
-            setCopyState('idle');
-          }}
+          onChange={(event) => setOmitMemos(event.target.checked)}
           className={`size-5 shrink-0 cursor-pointer accent-rose-600 ${FOCUS_RING}`}
         />
         <span>
-          <span aria-hidden>⚡</span> {t('share.compactToggle')}
+          <span aria-hidden>🔒</span> {t('share.compactToggle')}
         </span>
       </label>
 
       <div className="space-y-2">
+        <div role="status" className="text-xs font-bold empty:hidden">
+          {isCreatingShort && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-slate-600">
+              <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
+              {t('share.creatingShort')}
+            </span>
+          )}
+          {isShort && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-emerald-800">
+              <span aria-hidden>⚡</span> {t('share.shortBadge')}
+            </span>
+          )}
+        </div>
         <input
           ref={urlRef}
           type="text"
@@ -151,14 +190,19 @@ function ShareDialog({ trip, onClose, onCopied }: Omit<ShareModalProps, 'isOpen'
           {!copied && <Copy className="size-4" aria-hidden />}
           <span aria-live="polite">{copied ? COPIED[locale] : t('share.copy')}</span>
         </button>
-        {copyState === 'failed' && (
+        {lastCopy?.succeeded === false && (
           <p role="alert" className="text-xs font-medium break-keep text-rose-700">
             {t('share.copyFailed')}
           </p>
         )}
       </div>
 
-      {url.length <= MAX_QR_LENGTH ? (
+      {isCreatingShort ? (
+        // The code for the long link would be replaced in a moment, or might not fit at all.
+        <QrFigure size={QR_MIN_SIZE}>
+          <LoaderCircle className="size-6 animate-spin text-slate-400" aria-hidden />
+        </QrFigure>
+      ) : url.length <= MAX_QR_LENGTH ? (
         <ShareQrCode url={url} />
       ) : (
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed font-medium break-keep text-amber-900">
@@ -168,7 +212,7 @@ function ShareDialog({ trip, onClose, onCopied }: Omit<ShareModalProps, 'isOpen'
 
       <p className="flex gap-2 text-xs leading-relaxed break-keep text-slate-600">
         <Info className="mt-0.5 size-4 shrink-0 text-sky-600" aria-hidden />
-        {omitMemos ? COMPACT_PRIVACY_NOTE[locale] : t('share.noLoginNote')}
+        {privacyNote}
       </p>
     </ModalShell>
   );
@@ -202,12 +246,21 @@ function ShareQrCode({ url }: { url: string }) {
   }, [url, size]);
 
   return (
+    <QrFigure size={size}>
+      {/* Until the new code is drawn, the old one would open the wrong link. */}
+      {image?.url === url && (
+        <img src={image.src} alt={t('share.qrTitle')} className="size-full" />
+      )}
+    </QrFigure>
+  );
+}
+
+function QrFigure({ size, children }: { size: number; children: ReactNode }) {
+  const { t } = useLocale();
+  return (
     <figure className="flex flex-col items-center gap-2 rounded-2xl border border-slate-200 bg-white p-4">
-      <div className="aspect-square max-w-full" style={{ width: size }}>
-        {/* Until the new code is drawn, the old one would open the wrong link. */}
-        {image?.url === url && (
-          <img src={image.src} alt={t('share.qrTitle')} className="size-full" />
-        )}
+      <div className="grid aspect-square max-w-full place-items-center" style={{ width: size }}>
+        {children}
       </div>
       <figcaption className="text-xs font-bold text-slate-700">
         <span aria-hidden>📱</span> {t('share.qrTitle')}

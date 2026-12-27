@@ -192,9 +192,20 @@ export function formatKstJstSlot(iso: string, locale: Locale): string {
 /* -------------------------------------------------------------------------- */
 
 const MET_URL = 'https://api.met.no/weatherapi/locationforecast/2.0/compact';
-/** A proxy can send the identifying User-Agent that browsers do not let a page set. */
-const FORECAST_URL =
-  (import.meta.env.VITE_WEATHER_PROXY_URL as string | undefined)?.trim() || MET_URL;
+/** Served by the Cloudflare Worker in `worker/index.ts`. */
+const SAME_ORIGIN_PROXY_URL = '/api/weather';
+
+/**
+ * Where to ask for the forecast, in order of preference. A proxy can send the identifying
+ * User-Agent that browsers do not let a page set. Hosts without the Worker have no proxy, so MET
+ * Norway itself comes next. Local servers never have one.
+ */
+function getForecastUrls(): string[] {
+  const customProxy = (import.meta.env.VITE_WEATHER_PROXY_URL as string | undefined)?.trim();
+  if (customProxy) return [customProxy];
+  const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+  return isLocal ? [MET_URL] : [SAME_ORIGIN_PROXY_URL, MET_URL];
+}
 
 const REQUEST_TIMEOUT_MS = 8000;
 const BATCH_SIZE = 3;
@@ -251,17 +262,21 @@ function parseTimeStep(step: MetTimeStep | null): ForecastEntry | null {
   };
 }
 
-/** Forecast of one zone in chronological order. Null when it could not be loaded. Never rejects. */
-async function requestZone({ lat, lng }: WeatherZone): Promise<ForecastEntry[] | null> {
+/** Forecast from one source in chronological order. Null when that did not work. Never rejects. */
+async function requestForecast(
+  baseUrl: string,
+  { lat, lng }: WeatherZone,
+): Promise<ForecastEntry[] | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const separator = FORECAST_URL.includes('?') ? '&' : '?';
+    const separator = baseUrl.includes('?') ? '&' : '?';
     // The default cache mode lets the browser honour the Expires header of MET Norway.
-    const response = await fetch(`${FORECAST_URL}${separator}lat=${lat}&lon=${lng}`, {
+    const response = await fetch(`${baseUrl}${separator}lat=${lat}&lon=${lng}`, {
       signal: controller.signal,
     });
     if (!response.ok) return null;
+    // Hosts without the proxy may answer with the app's HTML page, which fails to parse here.
     const data = (await response.json()) as { properties?: { timeseries?: unknown } } | null;
     const timeseries = data?.properties?.timeseries;
     if (!Array.isArray(timeseries)) return null;
@@ -274,6 +289,15 @@ async function requestZone({ lat, lng }: WeatherZone): Promise<ForecastEntry[] |
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Forecast of one zone from the first source that has it. Null when none does. Never rejects. */
+async function requestZone(target: WeatherZone): Promise<ForecastEntry[] | null> {
+  for (const baseUrl of getForecastUrls()) {
+    const entries = await requestForecast(baseUrl, target);
+    if (entries) return entries;
+  }
+  return null;
 }
 
 /** One point per slot. Slots between two forecast steps repeat the earlier one. */

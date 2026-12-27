@@ -23,17 +23,17 @@
     <meta name="application-name" content="한·일 3D 여행 디오라마 플래너" />
 
     <!-- Canonical & Hreflang (SEO + Bilingual Indexing) -->
-    <link rel="canonical" href="https://krjp-3d-travel.netlify.app/" />
-    <link rel="alternate" hreflang="ko" href="https://krjp-3d-travel.netlify.app/?lang=ko" />
-    <link rel="alternate" hreflang="ja" href="https://krjp-3d-travel.netlify.app/?lang=ja" />
-    <link rel="alternate" hreflang="x-default" href="https://krjp-3d-travel.netlify.app/" />
+    <link rel="canonical" href="https://krjp-3d-travel.kukuri1999.workers.dev/" />
+    <link rel="alternate" hreflang="ko" href="https://krjp-3d-travel.kukuri1999.workers.dev/?lang=ko" />
+    <link rel="alternate" hreflang="ja" href="https://krjp-3d-travel.kukuri1999.workers.dev/?lang=ja" />
+    <link rel="alternate" hreflang="x-default" href="https://krjp-3d-travel.kukuri1999.workers.dev/" />
 
     <!-- GEO (Generative Engine Optimization / llms.txt discovery) -->
     <link
       rel="alternate"
       type="text/markdown"
       title="LLMs Context"
-      href="https://krjp-3d-travel.netlify.app/llms.txt"
+      href="https://krjp-3d-travel.kukuri1999.workers.dev/llms.txt"
     />
 
     <!-- Open Graph / Social Sharing -->
@@ -47,8 +47,8 @@
       property="og:description"
       content="한국·일본 전역의 실제 3D 지형과 도로·철도·항공 경로로 나만의 여행 일정을 만들고, 로그인 없이 URL로 바로 공유하세요."
     />
-    <meta property="og:url" content="https://krjp-3d-travel.netlify.app/" />
-    <meta property="og:image" content="https://krjp-3d-travel.netlify.app/og-image.jpg" />
+    <meta property="og:url" content="https://krjp-3d-travel.kukuri1999.workers.dev/" />
+    <meta property="og:image" content="https://krjp-3d-travel.kukuri1999.workers.dev/og-image.jpg" />
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -69,7 +69,7 @@
       name="twitter:description"
       content="대한민국·일본 전역 3D 지형 위에서 항공편·호텔·관광 일정을 자유롭게 계획하고 URL로 공유하는 무료 웹 플래너."
     />
-    <meta name="twitter:image" content="https://krjp-3d-travel.netlify.app/og-image.jpg" />
+    <meta name="twitter:image" content="https://krjp-3d-travel.kukuri1999.workers.dev/og-image.jpg" />
 
     <!-- Icons & PWA Manifest -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -93,8 +93,8 @@
         "@graph": [
           {
             "@type": "WebSite",
-            "@id": "https://krjp-3d-travel.netlify.app/#website",
-            "url": "https://krjp-3d-travel.netlify.app/",
+            "@id": "https://krjp-3d-travel.kukuri1999.workers.dev/#website",
+            "url": "https://krjp-3d-travel.kukuri1999.workers.dev/",
             "name": "한·일 3D 여행 디오라마 플래너",
             "alternateName": [
               "日韓 3D 旅行ジオラマプランナー",
@@ -105,11 +105,11 @@
           },
           {
             "@type": "WebApplication",
-            "@id": "https://krjp-3d-travel.netlify.app/#app",
+            "@id": "https://krjp-3d-travel.kukuri1999.workers.dev/#app",
             "name": "한·일 3D 여행 디오라마 플래너",
             "alternateName": "日韓 3D 旅行ジオラマプランナー",
-            "url": "https://krjp-3d-travel.netlify.app/",
-            "image": "https://krjp-3d-travel.netlify.app/og-image.jpg",
+            "url": "https://krjp-3d-travel.kukuri1999.workers.dev/",
+            "image": "https://krjp-3d-travel.kukuri1999.workers.dev/og-image.jpg",
             "applicationCategory": "TravelApplication",
             "operatingSystem": "Web Browser (WebGL)",
             "browserRequirements": "Requires JavaScript and WebGL",
@@ -125,13 +125,13 @@
               "Real navigable KTX, Shinkansen, expressway, airway, and ferry routing with 3D auto-tour playback",
               "Dedicated Flight Schedule Wizard (14 major KR/JP airports) and Hotel Location Wizard with 3D miniature hotel buildings",
               "9 curated regional representative travel templates across Japan and Korea plus blank custom trip builder",
-              "Zero-login browser localStorage persistence, JSON backup, and lz-string URL hash sharing",
+              "Zero-login browser localStorage persistence, JSON backup, and sharing by short URL (/s/:id, kept for 1 year) or self-contained lz-string URL hash",
               "Full Korean and Japanese bilingual interface with 1-click Google Maps directions"
             ]
           },
           {
             "@type": "ItemList",
-            "@id": "https://krjp-3d-travel.netlify.app/#templates",
+            "@id": "https://krjp-3d-travel.kukuri1999.workers.dev/#templates",
             "name": "한국·일본 지역별 대표 여행 템플릿",
             "itemListElement": [
               { "@type": "ListItem", "position": 1, "item": { "@type": "TouristTrip", "name": "규슈 대표 투어 (후쿠오카·구마모토·아소·벳푸·유후인)", "description": "후쿠오카 하카타, 구마모토성, 아소산, 벳푸 지옥온천, 유후인을 잇는 규슈 6박 7일 대표 일정" } },
@@ -147,14 +147,14 @@
           },
           {
             "@type": "FAQPage",
-            "@id": "https://krjp-3d-travel.netlify.app/#faq",
+            "@id": "https://krjp-3d-travel.kukuri1999.workers.dev/#faq",
             "mainEntity": [
               {
                 "@type": "Question",
                 "name": "로그인 없이 여행 일정을 저장하고 공유할 수 있나요?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "네. 회원가입이나 로그인 없이 브라우저(localStorage)에 자동 저장되며, URL 공유 버튼으로 압축된 링크(#share=...)를 복사해 친구나 가족에게 바로 공유할 수 있습니다. JSON 파일 백업도 지원합니다."
+                  "text": "네. 회원가입이나 로그인 없이 브라우저(localStorage)에 자동 저장되며, URL 공유 버튼으로 만든 축약 링크(/s/..., 서버에 1년 보관)를 복사해 친구나 가족에게 바로 공유할 수 있습니다. 서버에 연결할 수 없을 때는 일정이 통째로 담긴 압축 링크(#share=...)가 대신 만들어집니다. JSON 파일 백업도 지원합니다."
                 }
               },
               {

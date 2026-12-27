@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "krjp-3d-travel",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-21",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/s/*", "/llms.txt", "/llms-full.txt", "/robots.txt", "/sitemap.xml", "/site.webmanifest"]
+  },
+  "kv_namespaces": [
+    {
+      "binding": "SHARE_KV",
+      "id": "de556eb521664220a741d5a8785be985"
+    }
+  ]
+}

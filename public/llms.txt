@@ -2,11 +2,11 @@
 
 > 한국 전역과 일본 전역을 구글 지도(Web Mercator) 기준 1:10m 실제 해안선과 3D 미니어처 디오라마로 시각화하고, 실제 도로·철도(KTX·신칸센)·항공·페리 경로에 따라 여행 일정을 자유롭게 계획·편집·URL 공유할 수 있는 무료 웹 애플리케이션입니다. 로그인 없이 브라우저(localStorage)에 자동 저장되며 한국어와 일본어(日本語)를 완전 지원합니다.
 
-- Live URL: https://krjp-3d-travel.netlify.app/
-- Korean URL: https://krjp-3d-travel.netlify.app/?lang=ko
-- Japanese URL: https://krjp-3d-travel.netlify.app/?lang=ja
-- Full LLM Reference: https://krjp-3d-travel.netlify.app/llms-full.txt
-- Sitemap: https://krjp-3d-travel.netlify.app/sitemap.xml
+- Live URL: https://krjp-3d-travel.kukuri1999.workers.dev/
+- Korean URL: https://krjp-3d-travel.kukuri1999.workers.dev/?lang=ko
+- Japanese URL: https://krjp-3d-travel.kukuri1999.workers.dev/?lang=ja
+- Full LLM Reference: https://krjp-3d-travel.kukuri1999.workers.dev/llms-full.txt
+- Sitemap: https://krjp-3d-travel.kukuri1999.workers.dev/sitemap.xml
 
 ## Core Features
 
@@ -15,7 +15,7 @@
 - **Commercial-Safe 1-Hour Real-Time Weather & 3D FX**: MET Norway Locationforecast 2.0 (CC BY 4.0) 1-hour forecasts across 8 Korea/Japan zones with a 48-hour 1-hour timeline slider, localized 3D rain, snow, fog, and thunderstorm effects, manual weather preview, and per-stop weather badges.
 - **Flight & Hotel Scheduling Wizards**: Dedicated Flight Wizard (14 major KR/JP airports: ICN, GMP, PUS, CJU, FUK, KMJ, OIT, KOJ, KIX, NRT, HND, NGO, CTS, OKA) with paired departure/arrival stops and 3D flight arcs, plus Hotel Location Wizard with live OpenStreetMap Nominatim search, 83 built-in presets, 3D map picking, and automatic 3D miniature hotel buildings on the map.
 - **Flexible Days & 9 Regional Templates**: Starts clean and empty by default; supports adding/deleting days (1–30 days), moving stops across days, and 1-click loading of 9 curated regional representative sightseeing templates (Kyushu, Tokyo/Kanto, Osaka/Kyoto/Nara, Hokkaido, Okinawa, Nagoya/Chubu, Seoul/Capital, Busan/Gyeongju, Jeju).
-- **Zero-Login Browser Storage & URL Sharing**: Automatically saves to browser `localStorage`, exports/imports JSON backups, and compresses full itineraries into `#share=...` URL links (`lz-string`) with non-destructive preview vs. save-to-browser handling.
+- **Zero-Login Browser Storage & URL Sharing**: Automatically saves to browser `localStorage`, exports/imports JSON backups, and shares full itineraries as short `/s/:id` URLs (Cloudflare Workers + KV, kept for 1 year) or, when the server is unavailable, as self-contained compressed `#share=...` links (`lz-string`), with non-destructive preview vs. save-to-browser handling.
 - **3D Auto-Tour & Google Maps Integration**: Animated 3D airplane, Shinkansen/KTX, bus/car, ferry, and traveler playback with Day/Sunset/Night lighting, KRW/JPY budget calculator, packing checklist, and 1-click Google Maps directions (`hl=ko` / `hl=ja`) on every route leg.
 
 ## Supported Languages
@@ -25,12 +25,12 @@
 
 ## Regional Representative Templates
 
-- [규슈 대표 투어 / 九州定番ツアー (6박 7일)](https://krjp-3d-travel.netlify.app/?lang=ko): 후쿠오카 · 구마모토 · 아소산 · 벳푸 · 유후인
-- [도쿄·간토 대표 투어 / 東京・関東定番ツアー (4박 5일)](https://krjp-3d-travel.netlify.app/?lang=ko): 시부야 · 신주쿠 · 아사쿠사 · 도쿄타워 · 가마쿠라 · 하코네/후지산
-- [오사카·교토·나라 대표 투어 / 大阪・京都・奈良定番ツアー (3박 4일)](https://krjp-3d-travel.netlify.app/?lang=ko): 도톤보리 · 오사카성 · 기요미즈데라 · 후시미이나리 · 아라시야마 · 나라공원
-- [홋카이도 대표 투어 / 北海道定番ツアー (4박 5일)](https://krjp-3d-travel.netlify.app/?lang=ko): 삿포로 · 오타루 운하 · 비에이/후라노 · 하코다테 야경
-- [오키나와 대표 투어 / 沖縄定番ツアー (3박 4일)](https://krjp-3d-travel.netlify.app/?lang=ko): 나하 국제거리 · 슈리성 · 아메리칸 빌리지 · 츄라우미 수족관
-- [나고야·주부 대표 투어 / 名古屋・中部定番ツアー (3박 4일)](https://krjp-3d-travel.netlify.app/?lang=ko): 나고야성 · 다카야마/시라카와고 · 가나자와 겐로쿠엔
-- [서울·수도권 대표 투어 / ソウル定番ツアー (3박 4일)](https://krjp-3d-travel.netlify.app/?lang=ja): 경복궁 · 명동 · N서울타워 · 홍대 · 강남
-- [부산·경주 대표 투어 / 釜山・慶州定番ツアー (3박 4일)](https://krjp-3d-travel.netlify.app/?lang=ja): 해운대 · 광안리 · 감천문화마을 · 경주 불국사
-- [제주도 일주 대표 투어 / 済州島一周ツアー (3박 4일)](https://krjp-3d-travel.netlify.app/?lang=ko): 애월 · 한라산 · 서귀포 중문 · 성산일출봉
+- [규슈 대표 투어 / 九州定番ツアー (6박 7일)](https://krjp-3d-travel.kukuri1999.workers.dev/?lang=ko): 후쿠오카 · 구마모토 · 아소산 · 벳푸 · 유후인
+- [도쿄·간토 대표 투어 / 東京・関東定番ツアー (4박 5일)](https://krjp-3d-travel.kukuri1999.workers.dev/?lang=ko): 시부야 · 신주쿠 · 아사쿠사 · 도쿄타워 · 가마쿠라 · 하코네/후지산
+- [오사카·교토·나라 대표 투어 / 大阪・京都・奈良定番ツアー (3박 4일)](https://krjp-3d-travel.kukuri1999.workers.dev/?lang=ko): 도톤보리 · 오사카성 · 기요미즈데라 · 후시미이나리 · 아라시야마 · 나라공원
+- [홋카이도 대표 투어 / 北海道定番ツアー (4박 5일)](https://krjp-3d-travel.kukuri1999.workers.dev/?lang=ko): 삿포로 · 오타루 운하 · 비에이/후라노 · 하코다테 야경
+- [오키나와 대표 투어 / 沖縄定番ツアー (3박 4일)](https://krjp-3d-travel.kukuri1999.workers.dev/?lang=ko): 나하 국제거리 · 슈리성 · 아메리칸 빌리지 · 츄라우미 수족관
+- [나고야·주부 대표 투어 / 名古屋・中部定番ツアー (3박 4일)](https://krjp-3d-travel.kukuri1999.workers.dev/?lang=ko): 나고야성 · 다카야마/시라카와고 · 가나자와 겐로쿠엔
+- [서울·수도권 대표 투어 / ソウル定番ツアー (3박 4일)](https://krjp-3d-travel.kukuri1999.workers.dev/?lang=ja): 경복궁 · 명동 · N서울타워 · 홍대 · 강남
+- [부산·경주 대표 투어 / 釜山・慶州定番ツアー (3박 4일)](https://krjp-3d-travel.kukuri1999.workers.dev/?lang=ja): 해운대 · 광안리 · 감천문화마을 · 경주 불국사
+- [제주도 일주 대표 투어 / 済州島一周ツアー (3박 4일)](https://krjp-3d-travel.kukuri1999.workers.dev/?lang=ko): 애월 · 한라산 · 서귀포 중문 · 성산일출봉
