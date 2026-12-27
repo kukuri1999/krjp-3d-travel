@@ -12,7 +12,16 @@ import {
 } from '../../data/realRoutes';
 import { translate, type TranslationKey } from '../../i18n/translations';
 import type { Locale, RegionId, TimeOfDay } from '../../types/trip';
-import { LAND_BASE_Y, getTerrainElevationAt, latLonToScene, latLonToXZ } from '../../utils/geo';
+import {
+  GEO_ORIGIN_LAT,
+  GEO_ORIGIN_LNG,
+  GEO_SCALE,
+  LAND_BASE_Y,
+  getTerrainElevationAt,
+  latLonToScene,
+  latLonToXZ,
+  mercatorY,
+} from '../../utils/geo';
 import {
   ASO_CRATER,
   LANDMARK_SITES,
@@ -23,6 +32,7 @@ import {
   clay,
   curvedRoof,
   cylinder,
+  disc,
   groundHeight,
   lampMaterial,
   palmTree,
@@ -56,13 +66,22 @@ type Ground = [x: number, z: number];
 
 type LandTheme = 'korea' | 'kyushu' | 'japan' | 'hokkaido' | 'okinawa';
 
-interface Landmass {
-  name: string;
-  theme: LandTheme;
+interface Outline {
   /** Open ring: the last point connects back to the first one. */
   coast: Ground[];
   min: Ground;
   max: Ground;
+}
+
+interface Landmass extends Outline {
+  name: string;
+  theme: LandTheme;
+}
+
+function outlineOf(coast: Ground[]): Outline {
+  const xs = coast.map(([x]) => x);
+  const zs = coast.map(([, z]) => z);
+  return { coast, min: [Math.min(...xs), Math.min(...zs)], max: [Math.max(...xs), Math.max(...zs)] };
 }
 
 /** Deeper than the target pastels (#95d18c, #8fd086, #a2cf9a): sunlight and tone mapping lift them by day. */
@@ -92,15 +111,11 @@ const LANDMASSES: Landmass[] = GEO_POLYGONS.map(({ country, name, points }) => {
   const coast = points.map(([lng, lat]): Ground => latLonToXZ(lat, lng));
   const [first, last] = [coast[0], coast[coast.length - 1]];
   if (first[0] === last[0] && first[1] === last[1]) coast.pop();
-
-  const xs = coast.map(([x]) => x);
-  const zs = coast.map(([, z]) => z);
-  const min: Ground = [Math.min(...xs), Math.min(...zs)];
-  const max: Ground = [Math.max(...xs), Math.max(...zs)];
-  return { name, theme: themeOf(country, name, max), coast, min, max };
+  const outline = outlineOf(coast);
+  return { name, theme: themeOf(country, name, outline.max), ...outline };
 });
 
-function isInside({ coast, min, max }: Landmass, x: number, z: number): boolean {
+function isInside({ coast, min, max }: Outline, x: number, z: number): boolean {
   if (x < min[0] || x > max[0] || z < min[1] || z > max[1]) return false;
   let inside = false;
   for (let i = 0, j = coast.length - 1; i < coast.length; j = i++) {
@@ -113,7 +128,7 @@ function isInside({ coast, min, max }: Landmass, x: number, z: number): boolean 
 
 const landmassAt = (x: number, z: number) => LANDMASSES.find((land) => isInside(land, x, z));
 
-function nearestCoastPoint({ coast }: Landmass, x: number, z: number): Ground {
+function nearestCoastPoint({ coast }: Outline, x: number, z: number): Ground {
   let nearest: Ground = coast[0];
   let best = Infinity;
   for (let i = 0; i < coast.length; i++) {
@@ -134,7 +149,7 @@ function nearestCoastPoint({ coast }: Landmass, x: number, z: number): Ground {
   return nearest;
 }
 
-function coastDistance(land: Landmass, x: number, z: number): number {
+function coastDistance(land: Outline, x: number, z: number): number {
   const [px, pz] = nearestCoastPoint(land, x, z);
   return Math.hypot(px - x, pz - z);
 }
@@ -727,6 +742,467 @@ function createBridge(span: Ground[], suspended: boolean): Part[] {
 const BRIDGES = createBridges();
 
 /* -------------------------------------------------------------------------------------------------
+ * Rivers and lakes
+ * ---------------------------------------------------------------------------------------------- */
+
+interface River {
+  /** GPS positions from the upper course down to the sea, clear of every landmark. */
+  course: [lat: number, lng: number][];
+  /** Full width near the mouth in scene units; the upper course is narrower. */
+  width: number;
+  /** How far the river swings to either side of its course. */
+  winding: number;
+}
+
+const RIVERS: River[] = [
+  {
+    // Han, past Jamsil, Hannam and Yeouido to Gimpo
+    course: [
+      [37.54, 127.18], [37.53, 127.06], [37.537, 127.022], [37.512, 126.992], [37.52, 126.94], [37.57, 126.82],
+      [37.65, 126.68],
+    ],
+    width: 0.085,
+    winding: 0.01,
+  },
+  {
+    // Nakdong, east of Gimhae Airport to its delta
+    course: [
+      [36.12, 128.35], [35.82, 128.48], [35.42, 128.58], [35.34, 128.8], [35.24, 128.965], [35.18, 128.978], [35.1, 128.94],
+    ],
+    width: 0.075,
+    winding: 0.045,
+  },
+  { course: [[36.46, 127.28], [36.32, 127.05], [36.02, 126.73]], width: 0.055, winding: 0.05 }, // Geum
+  { course: [[35.75, 139.8], [35.71, 139.798], [35.65, 139.77]], width: 0.04, winding: 0.006 }, // Sumida
+  {
+    // Yodo, which drains Lake Biwa through Uji
+    course: [[35.03, 135.9], [34.965, 135.91], [34.89, 135.82], [34.86, 135.68], [34.72, 135.51], [34.68, 135.42]],
+    width: 0.05,
+    winding: 0.015,
+  },
+  { course: [[33.47, 130.42], [33.53, 130.43], [33.565, 130.41], [33.592, 130.388], [33.61, 130.388]], width: 0.022, winding: 0.006 }, // Naka
+  {
+    // Shirakawa, from the foot of Mt. Aso around the south of Kumamoto
+    course: [
+      [32.88, 130.95], [32.868, 130.86], [32.82, 130.79], [32.765, 130.745], [32.758, 130.69], [32.75, 130.6],
+    ],
+    width: 0.028,
+    winding: 0.012,
+  },
+];
+
+/** Shoreline of Lake Biwa, clockwise from Otsu. The railways along both shores set its limits. */
+const BIWA_SHORE: [lat: number, lng: number][] = [
+  [35.024, 135.898], [35.045, 135.91], [35.075, 135.92], [35.105, 135.932], [35.135, 135.944], [35.17, 135.962],
+  [35.205, 135.975], [35.235, 135.988], [35.262, 136.0], [35.29, 136.03], [35.322, 136.078], [35.35, 136.062],
+  [35.39, 136.05], [35.43, 136.062], [35.458, 136.082], [35.482, 136.115], [35.458, 136.134], [35.478, 136.16],
+  [35.5, 136.172], [35.478, 136.19], [35.43, 136.205], [35.39, 136.24], [35.345, 136.248], [35.3, 136.23],
+  [35.268, 136.195], [35.23, 136.165], [35.195, 136.14], [35.175, 136.095], [35.15, 136.06], [35.135, 136.01],
+  [35.13, 135.972], [35.1, 135.956], [35.07, 135.948], [35.045, 135.932], [35.028, 135.914],
+];
+
+/** Below the highways and railways, which all cross over the water. */
+const WATER_LIFT = 0.012;
+const LAKE_STEP = 0.05;
+/** Width of the shallows around a lake. */
+const LAKE_SHALLOWS = 0.13;
+
+const smoothCurve = (points: Ground[], closed: boolean) =>
+  new THREE.CatmullRomCurve3(points.map(([x, z]) => new THREE.Vector3(x, 0, z)), closed, 'centripetal');
+
+const evenPoints = (curve: THREE.CatmullRomCurve3, step: number): Ground[] =>
+  curve.getSpacedPoints(Math.ceil(curve.getLength() / step)).map(({ x, z }): Ground => [x, z]);
+
+const LAKE_BIWA: Outline = outlineOf(
+  evenPoints(smoothCurve(BIWA_SHORE.map(([lat, lng]) => latLonToXZ(lat, lng)), true), LAKE_STEP).slice(0, -1),
+);
+
+/** Bends a line around the landmarks in its way. Between two of them it keeps to the middle. */
+function skirtLandmarks(line: Ground[], reach: number): Ground[] {
+  let bent = line;
+  for (let pass = 0; pass < 6; pass++) {
+    const pushed = bent.map(([x, z]): Ground => {
+      let [shiftX, shiftZ] = [0, 0];
+      for (const { coords, footprint } of LANDMARK_SITES) {
+        const [dx, dz] = [x - coords[0], z - coords[2]];
+        const distance = Math.hypot(dx, dz) || 1;
+        const missing = Math.max(0, footprint + reach - distance);
+        shiftX += (dx / distance) * missing;
+        shiftZ += (dz / distance) * missing;
+      }
+      return [x + shiftX * 0.7, z + shiftZ * 0.7];
+    });
+    bent = pushed.map(([x, z], i): Ground => {
+      if (i === 0 || i === pushed.length - 1) return [x, z];
+      return [(pushed[i - 1][0] + x * 2 + pushed[i + 1][0]) / 4, (pushed[i - 1][1] + z * 2 + pushed[i + 1][1]) / 4];
+    });
+  }
+  return bent;
+}
+
+/** Inland part of a river, down to the point where it leaves the coast and the direction it leaves in. */
+function traceRiver({ course, width, winding }: River): { line: Ground[]; mouth: Ground; seaward: Ground } {
+  const straight = evenPoints(smoothCurve(course.map(([lat, lng]) => latLonToXZ(lat, lng)), false), ROAD_STEP);
+  const last = straight.length - 1;
+  const meandering = straight.map(([x, z], i): Ground => {
+    const [ax, az] = straight[Math.max(0, i - 1)];
+    const [bx, bz] = straight[Math.min(last, i + 1)];
+    const length = Math.hypot(bx - ax, bz - az) || 1;
+    const distance = i * ROAD_STEP;
+    const swing = winding * Math.sin((i / last) * Math.PI) ** 0.5 * (Math.sin(distance * 5.2) + 0.5 * Math.sin(distance * 11.3 + 1));
+    return [x + ((bz - az) / length) * swing, z - ((bx - ax) / length) * swing];
+  });
+
+  const free = skirtLandmarks(meandering, width / 2 + 0.008);
+  const firstAtSea = free.findIndex(([x, z]) => !landmassAt(x, z));
+  const line = firstAtSea < 0 ? free : free.slice(0, firstAtSea);
+  const [endX, endZ] = line[line.length - 1];
+  const land = landmassAt(endX, endZ);
+  if (!land) throw new Error('A river has to rise on land');
+  const mouth = nearestCoastPoint(land, endX, endZ);
+  const distance = Math.hypot(mouth[0] - endX, mouth[1] - endZ);
+  const steps = Math.ceil(distance / ROAD_STEP);
+  for (let step = 1; step <= steps; step++) {
+    line.push([THREE.MathUtils.lerp(endX, mouth[0], step / steps), THREE.MathUtils.lerp(endZ, mouth[1], step / steps)]);
+  }
+  // Swings round to the coast instead of turning on the spot.
+  for (let pass = 0; pass < 12; pass++) {
+    for (let i = Math.max(1, line.length - 14); i < line.length - 1; i++) {
+      line[i] = [(line[i - 1][0] + line[i + 1][0]) / 2, (line[i - 1][1] + line[i + 1][1]) / 2];
+    }
+  }
+  const [beforeX, beforeZ] = line[Math.max(0, line.length - 4)];
+  const run = Math.hypot(mouth[0] - beforeX, mouth[1] - beforeZ) || 1;
+  return { line, mouth, seaward: [(mouth[0] - beforeX) / run, (mouth[1] - beforeZ) / run] };
+}
+
+const RIVER_LINES = RIVERS.map((river) => ({ ...traceRiver(river), width: river.width }));
+
+/** Half the width of a river, `progress` of the way from its source to the sea. */
+const riverReach = (width: number, progress: number) => (width / 2) * THREE.MathUtils.lerp(0.15, 1, Math.min(1, progress * 1.6) ** 0.7);
+
+/** Where the water spills over the edge of the land: distance beyond the coast and height, down to the sea. */
+const RIVER_MOUTH: [out: number, y: number][] = [
+  [0.034, LAND_BASE_Y + 0.004],
+  [0.053, LAND_BASE_Y - BEVEL + 0.004],
+  [0.058, 0.004],
+];
+
+/** All rivers and lakes as one mesh. `aEdge` runs from 0 in midstream to 1 on the bank. */
+function createInlandWater(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const sides: number[] = [];
+  const edges: number[] = [];
+  const indices: number[] = [];
+  const vertex = ([x, z]: Ground, y: number, edge: number, side: [number, number, number], normal: [number, number, number]) => {
+    positions.push(x, y, z);
+    normals.push(...normal);
+    sides.push(...side);
+    edges.push(edge);
+    return edges.length - 1;
+  };
+
+  for (const { line, mouth, seaward, width } of RIVER_LINES) {
+    const last = line.length - 1;
+    const cross = (point: Ground, y: number, [tx, tz]: Ground, reach: number, normal: [number, number, number]) => {
+      const [slopeX, slopeZ] = groundSlope(...point);
+      for (const across of [-1, 0, 1]) {
+        const [sideX, sideZ] = [-tz * across * reach, tx * across * reach];
+        vertex(point, y, across, [sideX, slopeX * sideX + slopeZ * sideZ, sideZ], normal);
+      }
+      const row = edges.length - 3;
+      return (previous: number) => {
+        for (const column of [0, 1]) {
+          const [a, b, c, d] = [previous + column, previous + column + 1, row + column, row + column + 1];
+          indices.push(a, b, c, c, b, d);
+        }
+      };
+    };
+    line.forEach((point, i) => {
+      const [ax, az] = line[Math.max(0, i - 1)];
+      const [bx, bz] = line[Math.min(last, i + 1)];
+      const length = Math.hypot(bx - ax, bz - az) || 1;
+      const [slopeX, slopeZ] = groundSlope(...point);
+      const normal = new THREE.Vector3(-slopeX, 1, -slopeZ).normalize();
+      const y = groundHeight(...point) + WATER_LIFT;
+      const connect = cross(point, y, [(bx - ax) / length, (bz - az) / length], riverReach(width, i / last), normal.toArray());
+      if (i > 0) connect(edges.length - 6);
+    });
+    RIVER_MOUTH.forEach(([out, y], i) => {
+      const point: Ground = [mouth[0] + seaward[0] * out, mouth[1] + seaward[1] * out];
+      const fall = (i + 1) / RIVER_MOUTH.length;
+      const normal = new THREE.Vector3(seaward[0] * fall, 1.05 - fall, seaward[1] * fall).normalize();
+      cross(point, y, seaward, (width / 2) * (1 + fall * 0.35), normal.toArray())(edges.length - 6);
+    });
+  }
+
+  // The shore slopes down through a band of shallows into the open lake.
+  const up: [number, number, number] = [0, 1, 0];
+  const { coast } = LAKE_BIWA;
+  const lakeY = groundHeight(...coast[0]) + WATER_LIFT;
+  const shore = coast.map((point) => vertex(point, lakeY, 1, [0, 0, 0], up));
+  const inner = coast.map(([x, z], i): Ground => {
+    const [ax, az] = coast[(i + coast.length - 1) % coast.length];
+    const [bx, bz] = coast[(i + 1) % coast.length];
+    const length = Math.hypot(bx - ax, bz - az) || 1;
+    const [nx, nz] = [-(bz - az) / length, (bx - ax) / length];
+    // Narrow bays have no room for the full width.
+    for (let depth = LAKE_SHALLOWS; depth > 0.01; depth *= 0.85) {
+      const point: Ground = [x + nx * depth, z + nz * depth];
+      if (isInside(LAKE_BIWA, ...point) && coastDistance(LAKE_BIWA, ...point) > depth * 0.86) return point;
+    }
+    return [x + nx * 0.01, z + nz * 0.01];
+  });
+  const deep = inner.map((point) => vertex(point, lakeY, 0, [0, 0, 0], up));
+  coast.forEach((_, i) => {
+    const next = (i + 1) % coast.length;
+    indices.push(shore[i], deep[i], shore[next], shore[next], deep[i], deep[next]);
+  });
+  // Shapes live in XY: with y = -z, a counterclockwise triangle faces up.
+  for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(inner.map(([x, z]) => new THREE.Vector2(x, -z)), [])) {
+    indices.push(deep[a], deep[b], deep[c]);
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('aSide', new THREE.Float32BufferAttribute(sides, 3));
+  geometry.setAttribute('aEdge', new THREE.Float32BufferAttribute(edges, 1));
+  geometry.setIndex(indices);
+  return geometry;
+}
+
+const INLAND_WATER = createInlandWater();
+
+const INLAND_WATER_LOOK: Record<TimeOfDay, { deep: string; shallow: string; bank: string; glint: string; glow: number }> = {
+  day: { deep: '#1f9fd2', shallow: '#62cfe4', bank: '#efe3b8', glint: '#ffffff', glow: 0.16 },
+  sunset: { deep: '#4f93ad', shallow: '#c9b183', bank: '#e0bd8c', glint: '#ffc27a', glow: 0.2 },
+  night: { deep: '#22488c', shallow: '#4c7cc0', bank: '#5d7396', glint: '#bcd4ff', glow: 0.22 },
+};
+
+/* -------------------------------------------------------------------------------------------------
+ * Lighthouses
+ * ---------------------------------------------------------------------------------------------- */
+
+interface Lighthouse {
+  x: number;
+  y: number;
+  z: number;
+  striped: boolean;
+  /** Way the keeper's house faces: inland. */
+  turn: number;
+}
+
+/** Room between the tower and the edge of the cliff, wherever the cape is broad enough. */
+const LIGHTHOUSE_SETBACK = 0.095;
+
+/** On top of the cape nearest to a GPS position. */
+function capeLighthouse(name: string, lat: number, lng: number, striped: boolean): Lighthouse {
+  const [x, z] = latLonToXZ(lat, lng);
+  const lands = LANDMASSES.filter((land) => land.name === name);
+  let best = { cost: Infinity, spot: [x, z] as Ground, coast: [x, z] as Ground };
+  for (let dx = -0.4; dx <= 0.4; dx += 0.02) {
+    for (let dz = -0.4; dz <= 0.4; dz += 0.02) {
+      const spot: Ground = [x + dx, z + dz];
+      const land = lands.find((candidate) => isInside(candidate, ...spot));
+      if (!land) continue;
+      const coast = nearestCoastPoint(land, ...spot);
+      const edge = Math.hypot(coast[0] - spot[0], coast[1] - spot[1]);
+      const cost = Math.hypot(dx, dz) + Math.max(0, LIGHTHOUSE_SETBACK - edge) * 6;
+      if (cost < best.cost) best = { cost, spot, coast };
+    }
+  }
+  if (best.cost === Infinity) throw new Error(`No cape of ${name} near ${lat}, ${lng}`);
+  const { spot, coast } = best;
+  return { x: spot[0], y: groundHeight(...spot), z: spot[1], striped, turn: Math.atan2(coast[1] - spot[1], spot[0] - coast[0]) };
+}
+
+/** On a rock of its own, out at sea. */
+function reefLighthouse(lat: number, lng: number, striped: boolean): Lighthouse {
+  const [x, z] = latLonToXZ(lat, lng);
+  return { x, y: 0.16, z, striped, turn: Math.PI / 2 };
+}
+
+const LIGHTHOUSES: Lighthouse[] = [
+  capeLighthouse('marado', 33.116, 126.268, false),
+  reefLighthouse(35.082, 129.137, true), // Oryukdo, Busan
+  capeLighthouse('kyushu', 30.994, 130.66, false), // Cape Sata
+  capeLighthouse('shikoku', 33.247, 134.176, false), // Cape Muroto
+  capeLighthouse('hokkaido', 41.815, 141.184, true), // Cape Esan, east of Hakodate
+];
+
+const LIGHTHOUSE_SCALE = 0.26;
+/** Grows with the viewing distance, or it would vanish from the overview. */
+const LIGHTHOUSE_GROWTH = { near: 8, far: 95, factor: 2.6 };
+const LANTERN_Y = 0.745;
+
+/** Tower, keeper's house and the rock below them, about one unit tall. The house stands towards +x. */
+function createLighthouse(striped: boolean): THREE.BufferGeometry {
+  const rock = new THREE.CylinderGeometry(0.34, 0.46, 1.7, 9, 5).toNonIndexed();
+  const position = rock.getAttribute('position');
+  for (let i = 0; i < position.count; i++) {
+    const [x, y, z] = [position.getX(i), position.getY(i), position.getZ(i)];
+    // The same corner always moves the same way, so the facets stay closed.
+    const rough = 1 + 0.1 * Math.sin(x * 23 + y * 9) * Math.sin(z * 19 - y * 13);
+    position.setXYZ(i, x * rough + 0.06, y, z * rough);
+  }
+  rock.translate(0, -0.84, 0);
+  rock.computeVertexNormals();
+
+  const BANDS = 5;
+  const HEIGHT = 0.66;
+  const radius = (t: number) => THREE.MathUtils.lerp(0.125, 0.078, t);
+  return buildModel([
+    tint(rock, '#a3947c', 0.12),
+    disc('#8fc27f', 0.31, 0.29, 0.06, 0.013, 0),
+    cylinder('#d9d3c6', [0.15, 0.165, 0.035], 0, 0.005, 0),
+    ...Array.from({ length: BANDS }, (_, band) =>
+      cylinder(
+        striped && band % 2 === 0 ? '#e0402f' : '#fbf8f1',
+        [radius((band + 1) / BANDS), radius(band / BANDS), HEIGHT / BANDS],
+        0,
+        0.03 + (band * HEIGHT) / BANDS,
+        0,
+        18,
+      ),
+    ),
+    box('#6b7a88', [0.02, 0.09, 0.05], 0.116, 0.035, 0),
+    cylinder(striped ? '#fbf8f1' : '#4a5667', [0.112, 0.092, 0.03], 0, 0.685, 0, 18),
+    ...Array.from({ length: 8 }, (_, i) => {
+      const angle = (i / 8) * Math.PI * 2;
+      return cylinder('#dfe5ea', [0.005, 0.005, 0.05], Math.cos(angle) * 0.102, 0.714, Math.sin(angle) * 0.102, 5);
+    }),
+    cylinder('#e0402f', [0, 0.085, 0.09], 0, 0.8, 0, 18),
+    ball('#4a5667', 0.016, 0, 0.895, 0),
+    clay('#fbf8f1', [0.16, 0.1, 0.13], 0.25, 0, 0.02),
+    ...pitchedRoof({ slab: '#d9583f', gable: '#fbf8f1' }, [0.13, 0.06, 0.16], 0.018, 0.25, 0.1, 0.02, Math.PI / 2),
+  ]);
+}
+
+const LIGHTHOUSE_TOWERS = [true, false].map((striped) => ({
+  geometry: createLighthouse(striped),
+  sites: LIGHTHOUSES.filter((lighthouse) => lighthouse.striped === striped),
+}));
+
+const LANTERN = buildModel([
+  cylinder('#ffe9a8', [0.06, 0.06, 0.085], 0, 0.715, 0),
+  box('#ffe7a3', [0.05, 0.035, 0.004], 0.25, 0.04, 0.086),
+]);
+
+const BEAM_LENGTH = 3.4;
+
+/**
+ * Two opposite beams and a halo around the lantern. Drawn on black for additive blending; nested shells
+ * add up to a bright core with soft edges.
+ */
+const LIGHTHOUSE_BEAMS = (() => {
+  const light = new THREE.Color('#ffc98c');
+  const color = new THREE.Color();
+  const shell = (source: THREE.BufferGeometry, brightness: (x: number) => number): Part => {
+    const geometry = tint(source, '#000000');
+    const position = geometry.getAttribute('position');
+    const colors = geometry.getAttribute('color');
+    for (let i = 0; i < position.count; i++) {
+      color.copy(light).multiplyScalar(brightness(position.getX(i)));
+      colors.setXYZ(i, color.r, color.g, color.b);
+    }
+    return geometry.translate(0, LANTERN_Y, 0);
+  };
+  return buildModel([
+    ...[1, -1].flatMap((side) =>
+      [0.36, 0.29, 0.22, 0.15, 0.09].map((spread) => {
+        const cone = new THREE.CylinderGeometry(spread, 0.03, BEAM_LENGTH, 18, 6, true);
+        cone.translate(0, BEAM_LENGTH / 2, 0);
+        // Dips a little, towards the ships.
+        cone.rotateZ(-side * (Math.PI / 2 + 0.05));
+        return shell(cone, (x) => 0.024 * Math.max(0, 1 - Math.abs(x) / BEAM_LENGTH) ** 1.8);
+      }),
+    ),
+    ...[0.09, 0.12, 0.15, 0.18, 0.21, 0.24].map((radius) => shell(new THREE.IcosahedronGeometry(radius, 3), () => 0.012)),
+  ]);
+})();
+
+const BEAM_MATERIAL = new THREE.MeshBasicMaterial({
+  vertexColors: true,
+  blending: THREE.AdditiveBlending,
+  transparent: true,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  fog: false,
+  toneMapped: false,
+});
+
+const BEAM_STRENGTH: Record<TimeOfDay, number> = { day: 0, sunset: 0.75, night: 1 };
+
+const lighthouseObject = new THREE.Object3D();
+
+function Lighthouses({ timeOfDay }: { timeOfDay: TimeOfDay }) {
+  const lit = timeOfDay !== 'day';
+  const towers = useRef<(THREE.InstancedMesh | null)[]>([]);
+  const lanterns = useRef<THREE.InstancedMesh>(null);
+  const beams = useRef<THREE.InstancedMesh>(null);
+
+  useFrame(({ camera, clock }) => {
+    const { near, far, factor } = LIGHTHOUSE_GROWTH;
+    const pose = ({ x, y, z }: Lighthouse, turn: number) => {
+      const distance = Math.hypot(camera.position.x - x, camera.position.y - y, camera.position.z - z);
+      lighthouseObject.position.set(x, y, z);
+      lighthouseObject.rotation.y = turn;
+      lighthouseObject.scale.setScalar(
+        LIGHTHOUSE_SCALE * THREE.MathUtils.lerp(1, factor, THREE.MathUtils.smoothstep(distance, near, far)),
+      );
+      lighthouseObject.updateMatrix();
+      return lighthouseObject.matrix;
+    };
+    LIGHTHOUSE_TOWERS.forEach(({ sites }, index) => {
+      const mesh = towers.current[index];
+      if (!mesh) return;
+      sites.forEach((lighthouse, i) => mesh.setMatrixAt(i, pose(lighthouse, lighthouse.turn)));
+      mesh.instanceMatrix.needsUpdate = true;
+    });
+    LIGHTHOUSES.forEach((lighthouse, i) => {
+      lanterns.current?.setMatrixAt(i, pose(lighthouse, lighthouse.turn));
+      beams.current?.setMatrixAt(i, pose(lighthouse, clock.elapsedTime * 0.55 + i * 1.9));
+    });
+    for (const mesh of [lanterns.current, beams.current]) if (mesh) mesh.instanceMatrix.needsUpdate = true;
+    // Squeezed into a few pixels, the beams would glare on the overview.
+    const zoomedOut = THREE.MathUtils.smoothstep(camera.position.y, near, far);
+    BEAM_MATERIAL.color.setScalar(BEAM_STRENGTH[timeOfDay] * THREE.MathUtils.lerp(1, 0.4, zoomedOut));
+  });
+
+  return (
+    <>
+      {LIGHTHOUSE_TOWERS.map(({ geometry, sites }, index) => (
+        <instancedMesh
+          key={index}
+          ref={(mesh) => {
+            towers.current[index] = mesh;
+          }}
+          args={[geometry, SOLID_MATERIAL, sites.length]}
+          castShadow
+          receiveShadow
+          frustumCulled={false}
+        />
+      ))}
+      <instancedMesh
+        ref={lanterns}
+        args={[LANTERN, undefined, LIGHTHOUSES.length]}
+        material={lampMaterial(lit)}
+        frustumCulled={false}
+      />
+      <instancedMesh
+        ref={beams}
+        args={[LIGHTHOUSE_BEAMS, BEAM_MATERIAL, LIGHTHOUSES.length]}
+        visible={lit}
+        renderOrder={2}
+        frustumCulled={false}
+      />
+    </>
+  );
+}
+
+/* -------------------------------------------------------------------------------------------------
  * Scattered towns and forests
  * ---------------------------------------------------------------------------------------------- */
 
@@ -763,9 +1239,25 @@ class NeighborGrid {
   }
 }
 
-const occupiedRoads = new NeighborGrid(0.25);
-CORRIDORS.forEach(({ line }) => line.forEach(([x, z]) => occupiedRoads.add(x, z)));
+/** Roads, railways and river banks, which nothing may stand on. */
+const reserved = new NeighborGrid(0.25);
+CORRIDORS.forEach(({ line }) => line.forEach(([x, z]) => reserved.add(x, z)));
+RIVER_LINES.forEach(({ line, width }) =>
+  line.forEach(([x, z], i) => {
+    const [ax, az] = line[Math.max(0, i - 1)];
+    const [bx, bz] = line[Math.min(line.length - 1, i + 1)];
+    const reach = riverReach(width, i / (line.length - 1)) / (Math.hypot(bx - ax, bz - az) || 1);
+    for (const across of [-reach, 0, reach]) reserved.add(x - (bz - az) * across, z + (bx - ax) * across);
+  }),
+);
+LAKE_BIWA.coast.forEach(([x, z]) => reserved.add(x, z));
+
+/** True where a road, a river or a lake lies within `radius`. */
+const isReserved = (x: number, z: number, radius: number) =>
+  reserved.hasWithin(x, z, radius) || isInside(LAKE_BIWA, x, z);
+
 const occupied = new NeighborGrid(0.4);
+LIGHTHOUSES.forEach(({ x, z }) => occupied.add(x, z));
 
 interface Town {
   center: [lat: number, lng: number];
@@ -867,7 +1359,7 @@ const HOUSES: Placement[] = TOWNS.flatMap(({ center, houses, radius, scale }, to
       land &&
       coastDistance(land, x, z) > COAST_CLEARANCE &&
       landmarkClearance(x, z) > size * 0.16 + 0.015 &&
-      !occupiedRoads.hasWithin(x, z, size * 0.16 + 0.012) &&
+      !isReserved(x, z, size * 0.16 + 0.012) &&
       !occupied.hasWithin(x, z, gap)
     ) {
       occupied.add(x, z);
@@ -923,7 +1415,7 @@ const FORESTS: Forest[] = [
   { land: 'japan-island', count: 70, scale: 0.32 },
   { land: 'shikoku', count: 130, scale: 0.44 },
   { land: 'honshu', count: 850, scale: 0.5 },
-  { land: 'hokkaido', count: 420, scale: 0.52 },
+  { land: 'hokkaido', count: 540, scale: 0.52 },
   { land: 'okinawa', count: 46, scale: 0.3 },
   { land: 'ganghwa', count: 8, scale: 0.26 },
   { land: 'baengnyeongdo', count: 6, scale: 0.24 },
@@ -936,10 +1428,120 @@ const FORESTS: Forest[] = [
 /** Bare rock and snow start here. */
 const TREE_LINE = 0.36;
 
-function plantForest({ land: name, count, scale }: Forest, seed: number): Placement[] {
+type TreeKind = 'pine' | 'round' | 'sakura' | 'maple' | 'snowy' | 'palm';
+
+interface Tree extends Placement {
+  kind: TreeKind;
+}
+
+/** Saplings around the landmarks: a full-size tree would tower over a miniature castle. */
+const treeSize = (scale: number, x: number, z: number) =>
+  scale * THREE.MathUtils.lerp(0.3, 1, THREE.MathUtils.smoothstep(landmarkClearance(x, z), 0.1, 1.2));
+
+/** Claims the spot for a tree, unless something else is in the way. */
+function claimSpot(land: Landmass, x: number, z: number, size: number): boolean {
+  if (
+    landmarkClearance(x, z) <= 0.04 + size * 0.2 ||
+    groundHeight(x, z) >= LAND_BASE_Y + TREE_LINE ||
+    coastDistance(land, x, z) <= 0.03 + size * 0.2 ||
+    isReserved(x, z, size * 0.2 + 0.02) ||
+    occupied.hasWithin(x, z, size * 0.42)
+  ) {
+    return false;
+  }
+  occupied.add(x, z);
+  return true;
+}
+
+/** A place known for one kind of tree. */
+interface Grove {
+  kind: TreeKind;
+  center: [lat: number, lng: number];
+  /** In scene units. */
+  radius: number;
+  count: number;
+  scale: number;
+}
+
+const GROVES: Grove[] = [
+  // Autumn leaves
+  { kind: 'maple', center: [35.03, 135.65], radius: 0.45, count: 26, scale: 0.36 }, // Arashiyama, Kyoto
+  { kind: 'maple', center: [35.08, 135.8], radius: 0.4, count: 20, scale: 0.34 }, // Ohara, Kyoto
+  { kind: 'maple', center: [36.75, 139.55], radius: 1.05, count: 58, scale: 0.46 }, // Nikko
+  { kind: 'maple', center: [35.86, 139.1], radius: 0.7, count: 30, scale: 0.42 }, // Okutama and Chichibu
+  { kind: 'maple', center: [38.05, 128.36], radius: 0.95, count: 52, scale: 0.38 }, // Seoraksan
+  { kind: 'maple', center: [37.72, 128.5], radius: 0.8, count: 34, scale: 0.38 }, // Odaesan, Gangwon
+  { kind: 'maple', center: [35.33, 127.7], radius: 1.15, count: 60, scale: 0.36 }, // Jirisan
+  { kind: 'maple', center: [35.78, 129.32], radius: 0.42, count: 22, scale: 0.34 }, // Tohamsan, Gyeongju
+  // Cherry blossoms
+  { kind: 'sakura', center: [32.82, 130.72], radius: 0.6, count: 30, scale: 0.32 }, // Kumamoto
+  { kind: 'sakura', center: [35.86, 129.19], radius: 0.45, count: 24, scale: 0.34 }, // Gyeongju
+  { kind: 'sakura', center: [35.17, 128.7], radius: 0.45, count: 26, scale: 0.34 }, // Jinhae
+  { kind: 'sakura', center: [35.22, 129.08], radius: 0.45, count: 16, scale: 0.32 }, // Busan
+  { kind: 'sakura', center: [34.98, 135.74], radius: 0.6, count: 28, scale: 0.34 }, // Kyoto
+  { kind: 'sakura', center: [35.7, 139.7], radius: 0.95, count: 40, scale: 0.38 }, // Tokyo
+  { kind: 'sakura', center: [41.82, 140.74], radius: 0.5, count: 26, scale: 0.38 }, // Hakodate
+];
+
+function plantGrove({ kind, center, radius, count, scale }: Grove, seed: number): Tree[] {
+  const random = seededRandom(seed + 900);
+  const [centerX, centerZ] = latLonToXZ(...center);
+  const trees: Tree[] = [];
+  for (let attempt = 0; attempt < count * 30 && trees.length < count; attempt++) {
+    const angle = random() * Math.PI * 2;
+    // Thins out towards the edge of the grove.
+    const reach = radius * random() ** 0.75;
+    const x = centerX + Math.cos(angle) * reach;
+    const z = centerZ + Math.sin(angle) * reach;
+    const land = landmassAt(x, z);
+    const size = treeSize(scale * (0.75 + random() * 0.5), x, z);
+    if (land && claimSpot(land, x, z, size)) trees.push({ kind, x, z, scale: size, turn: random() * Math.PI * 2 });
+  }
+  return trees;
+}
+
+/** Palms along the beaches. */
+const PALM_COASTS: { land: string; count: number; scale: number }[] = [
+  { land: 'jeju', count: 56, scale: 0.36 },
+  { land: 'okinawa', count: 70, scale: 0.3 },
+  { land: 'miyako', count: 8, scale: 0.22 },
+  { land: 'ishigaki', count: 14, scale: 0.22 },
+];
+
+function plantPalms({ land: name, count, scale }: (typeof PALM_COASTS)[number], seed: number): Tree[] {
+  const random = seededRandom(seed + 1300);
+  const lands = LANDMASSES.filter((land) => land.name === name);
+  const trees: Tree[] = [];
+  for (let attempt = 0; attempt < count * 40 && trees.length < count; attempt++) {
+    const land = lands[attempt % lands.length];
+    const x = THREE.MathUtils.lerp(land.min[0], land.max[0], random());
+    const z = THREE.MathUtils.lerp(land.min[1], land.max[1], random());
+    if (!isInside(land, x, z) || coastDistance(land, x, z) > 0.2) continue;
+    const size = treeSize(scale * (0.8 + random() * 0.45), x, z);
+    if (claimSpot(land, x, z, size)) trees.push({ kind: 'palm', x, z, scale: size, turn: random() * Math.PI * 2 });
+  }
+  return trees;
+}
+
+/** Groves color the wild trees around them as well, so that they have no hard edge. */
+function treeKind(x: number, z: number, index: number, chance: number): TreeKind {
+  if (z > SUBTROPICS_MIN_Z) return index % 4 === 0 ? 'round' : 'palm';
+  const grove = GROVES.find(({ center, radius }) => {
+    const [centerX, centerZ] = latLonToXZ(...center);
+    return Math.hypot(centerX - x, centerZ - z) < radius * (0.6 + chance);
+  });
+  if (grove) return grove.kind;
+  if (z < HOKKAIDO_MAX_Z) return index % 7 === 0 ? 'pine' : 'snowy';
+  // Elsewhere, cherry trees gather around the landmarks and are a rare accent in the wild.
+  const accent = landmarkClearance(x, z) < 0.9 ? 3 : 17;
+  if (index % accent === 0) return 'sakura';
+  return index % 5 < 3 ? 'pine' : 'round';
+}
+
+function plantForest({ land: name, count, scale }: Forest, seed: number): Tree[] {
   const random = seededRandom(seed + 500);
   const lands = LANDMASSES.filter((land) => land.name === name);
-  const trees: Placement[] = [];
+  const trees: Tree[] = [];
   for (let attempt = 0; attempt < count * 40 && trees.length < count; attempt++) {
     const land = lands[attempt % lands.length];
     const x = THREE.MathUtils.lerp(land.min[0], land.max[0], random());
@@ -947,36 +1549,16 @@ function plantForest({ land: name, count, scale }: Forest, seed: number): Placem
     // Groves with clearings in between read better than evenly sprinkled trees.
     const grove = Math.sin(x * 1.9 + Math.sin(z * 1.3) * 1.6) * Math.sin(z * 2.1 + Math.sin(x * 1.1) * 1.4);
     if (grove < random() * 0.9 - 0.45 || !isInside(land, x, z)) continue;
-
-    const clearance = landmarkClearance(x, z);
-    // Saplings around the landmarks: a full-size tree would tower over a miniature castle.
-    const size = scale * (0.75 + random() * 0.5) * THREE.MathUtils.lerp(0.3, 1, THREE.MathUtils.smoothstep(clearance, 0.1, 1.2));
-    if (
-      clearance > 0.04 + size * 0.2 &&
-      groundHeight(x, z) < LAND_BASE_Y + TREE_LINE &&
-      coastDistance(land, x, z) > 0.03 + size * 0.2 &&
-      !occupiedRoads.hasWithin(x, z, size * 0.2 + 0.02) &&
-      !occupied.hasWithin(x, z, size * 0.42)
-    ) {
-      occupied.add(x, z);
-      trees.push({ x, z, scale: size, turn: random() * Math.PI * 2 });
+    const size = treeSize(scale * (0.75 + random() * 0.5), x, z);
+    if (claimSpot(land, x, z, size)) {
+      trees.push({ kind: treeKind(x, z, trees.length, random()), x, z, scale: size, turn: random() * Math.PI * 2 });
     }
   }
   return trees;
 }
 
-const TREES = FORESTS.flatMap(plantForest);
-
-type TreeKind = 'pine' | 'round' | 'sakura' | 'snowy' | 'palm';
-
-/** Cherry blossoms gather around the landmarks; elsewhere they are a rare accent. */
-function treeKind({ x, z }: Placement, index: number): TreeKind {
-  if (z > SUBTROPICS_MIN_Z) return index % 4 === 0 ? 'round' : 'palm';
-  if (z < HOKKAIDO_MAX_Z) return index % 4 === 0 ? 'pine' : 'snowy';
-  const accent = landmarkClearance(x, z) < 0.9 ? 3 : 17;
-  if (index % accent === 0) return 'sakura';
-  return index % 5 < 3 ? 'pine' : 'round';
-}
+/** The famous groves come first, before the wild forests take up the room. */
+const TREES: Tree[] = [...GROVES.flatMap(plantGrove), ...PALM_COASTS.flatMap(plantPalms), ...FORESTS.flatMap(plantForest)];
 
 /** Each part of the country is drawn on its own, so that close-ups skip all the others. */
 function chunkOf({ x, z }: Placement): number {
@@ -986,8 +1568,8 @@ function chunkOf({ x, z }: Placement): number {
   return x < 0 ? 3 : x < 15 ? 4 : x < 42 ? 5 : 6;
 }
 
-function intoChunks(items: Placement[]): Placement[][] {
-  const chunks = new Map<number, Placement[]>();
+function intoChunks<Item extends Placement>(items: Item[]): Item[][] {
+  const chunks = new Map<number, Item[]>();
   for (const item of items) {
     const chunk = chunks.get(chunkOf(item));
     if (chunk) chunk.push(item);
@@ -996,17 +1578,46 @@ function intoChunks(items: Placement[]): Placement[][] {
   return [...chunks.values()];
 }
 
+const mapleTree = (): Part[] => [
+  cylinder('#6b4438', [0.022, 0.038, 0.2], 0, 0, 0, 6),
+  ball('#f2663a', 0.15, 0, 0.29, 0, 0.88),
+  ball('#e64a30', 0.115, 0.1, 0.24, 0.05, 0.85),
+  ball('#ffa03f', 0.105, -0.1, 0.25, 0.03, 0.85),
+  ball('#ffb84a', 0.09, 0.03, 0.39, -0.02, 0.85),
+  ball('#ee5232', 0.085, -0.03, 0.25, 0.11, 0.85),
+  ball('#f98a3c', 0.08, 0.02, 0.26, -0.12, 0.85),
+];
+
 const TREE_MODELS: Record<TreeKind, THREE.BufferGeometry> = {
   pine: buildModel(pineTree()),
   round: buildModel(roundTree()),
   sakura: buildModel(sakuraTree()),
+  maple: buildModel(mapleTree()),
   snowy: buildModel(snowyPine()),
   palm: buildModel(palmTree()),
 };
 
-const TREE_KINDS = TREES.map(treeKind);
+/** Shades multiplied onto the paint of a model, so that no two neighbours look quite the same. */
+const LEAF_SHADES = ['#ffffff', '#f1ffe2', '#dcefe2', '#fff3d2', '#e6f2ea'];
+const TREE_SHADES: Record<TreeKind, string[]> = {
+  pine: LEAF_SHADES,
+  round: LEAF_SHADES,
+  sakura: ['#ffffff', '#fff0f5', '#ffe3ec'],
+  // Amber, vermilion and crimson
+  maple: ['#ffffff', '#ffd9c4', '#f7a596', '#ffeec2', '#d98078'],
+  snowy: ['#ffffff', '#eaf4ff', '#dcebf5'],
+  palm: LEAF_SHADES,
+};
+
+/** Of their own, because instances with shades need another shader than those without. */
+const TREE_MATERIAL = SOLID_MATERIAL.clone();
+
 const TREE_GROUPS = (Object.keys(TREE_MODELS) as TreeKind[]).flatMap((kind) =>
-  intoChunks(TREES.filter((_, index) => TREE_KINDS[index] === kind)).map((items) => ({ geometry: TREE_MODELS[kind], items })),
+  intoChunks(TREES.filter((tree) => tree.kind === kind)).map((items) => ({
+    geometry: TREE_MODELS[kind],
+    shades: TREE_SHADES[kind],
+    items,
+  })),
 );
 
 const HOUSE_GROUPS = HOUSE_VARIANTS.flatMap(({ geometry, windows, items }) =>
@@ -1018,11 +1629,13 @@ function Scatter({
   items,
   material = SOLID_MATERIAL,
   shadows = true,
+  shades,
 }: {
   geometry: THREE.BufferGeometry;
   items: Placement[];
   material?: THREE.Material;
   shadows?: boolean;
+  shades?: string[];
 }) {
   const mesh = useRef<THREE.InstancedMesh>(null);
 
@@ -1039,6 +1652,14 @@ function Scatter({
     mesh.current.instanceMatrix.needsUpdate = true;
     mesh.current.computeBoundingSphere();
   }, [items]);
+
+  useLayoutEffect(() => {
+    if (!mesh.current || !shades) return;
+    const colors = shades.map((shade) => new THREE.Color(shade));
+    // Turns are random already.
+    items.forEach(({ turn }, index) => mesh.current?.setColorAt(index, colors[Math.floor(turn * 1000) % colors.length]));
+    if (mesh.current.instanceColor) mesh.current.instanceColor.needsUpdate = true;
+  }, [items, shades]);
 
   return (
     <instancedMesh
@@ -1058,10 +1679,35 @@ function Scatter({
 
 const OCEAN_SIZE = 640;
 
-const OCEAN_LOOK: Record<TimeOfDay, { deep: string; shallow: string; foam: number; glow: number; sparkle: string }> = {
-  day: { deep: '#35b9d6', shallow: '#74e5dc', foam: 0.5, glow: 0.36, sparkle: '#ffffff' },
-  sunset: { deep: '#4a9fb5', shallow: '#9ad6c8', foam: 0.4, glow: 0.28, sparkle: '#ffe2b0' },
-  night: { deep: '#33607a', shallow: '#5b9fae', foam: 0.16, glow: 0.12, sparkle: '#bcd4ff' },
+interface OceanLook {
+  deep: string;
+  shallow: string;
+  foam: number;
+  glow: number;
+  sparkle: string;
+  /** Color of the light that the waves catch, and how much of it. */
+  glint: string;
+  shimmer: number;
+  /** Strength of the sun's reflection. */
+  sheen: number;
+  /** Meridians and parallels. */
+  grid: string;
+  gridOpacity: number;
+}
+
+const OCEAN_LOOK: Record<TimeOfDay, OceanLook> = {
+  day: {
+    deep: '#2fb2d3', shallow: '#74e5dc', foam: 0.5, glow: 0.34, sparkle: '#ffffff',
+    glint: '#dffcff', shimmer: 0.34, sheen: 0.4, grid: '#ffffff', gridOpacity: 0.08,
+  },
+  sunset: {
+    deep: '#4a9fb5', shallow: '#9ad6c8', foam: 0.4, glow: 0.28, sparkle: '#ffe2b0',
+    glint: '#ffc58a', shimmer: 0.3, sheen: 0.9, grid: '#ffe6c8', gridOpacity: 0.1,
+  },
+  night: {
+    deep: '#33607a', shallow: '#5b9fae', foam: 0.16, glow: 0.12, sparkle: '#bcd4ff',
+    glint: '#8fb4ff', shimmer: 0.16, sheen: 0.8, grid: '#a9c8ff', gridOpacity: 0.12,
+  },
 };
 
 /** Width of the shallow-water halo around every coast. */
@@ -1108,16 +1754,101 @@ function createShoreMap(): THREE.CanvasTexture {
   return texture;
 }
 
+/**
+ * Seamless tile of water: the slope of small waves in red and green, and in blue the bright web that
+ * sunlight draws through them.
+ */
+function createRippleTexture(): THREE.CanvasTexture {
+  const SIZE = 256;
+  const CELLS = 7;
+  const random = seededRandom(11);
+  const focal = Array.from({ length: CELLS * CELLS }, (): Ground => [random(), random()]);
+  // Whole numbers of waves across the tile, so that it repeats.
+  const waves = Array.from({ length: 14 }, () => ({
+    kx: Math.round((random() - 0.5) * 14),
+    kz: Math.round((random() - 0.5) * 14) || 3,
+    phase: random() * Math.PI * 2,
+  }));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = SIZE;
+  const context = canvas.getContext('2d');
+  if (context) {
+    const image = context.createImageData(SIZE, SIZE);
+    for (let row = 0; row < SIZE; row++) {
+      for (let column = 0; column < SIZE; column++) {
+        const [u, v] = [column / SIZE, row / SIZE];
+        let slopeX = 0;
+        let slopeZ = 0;
+        for (const { kx, kz, phase } of waves) {
+          const slope = Math.cos((u * kx + v * kz) * Math.PI * 2 + phase) / Math.hypot(kx, kz);
+          slopeX += slope * kx;
+          slopeZ += slope * kz;
+        }
+
+        // Light gathers halfway between neighbouring cells.
+        const cellX = Math.floor(u * CELLS);
+        const cellZ = Math.floor(v * CELLS);
+        let nearest = Infinity;
+        let second = Infinity;
+        for (let i = cellX - 1; i <= cellX + 1; i++) {
+          for (let j = cellZ - 1; j <= cellZ + 1; j++) {
+            const [px, pz] = focal[((j + CELLS) % CELLS) * CELLS + ((i + CELLS) % CELLS)];
+            const distance = Math.hypot(i + px - u * CELLS, j + pz - v * CELLS);
+            if (distance < nearest) [nearest, second] = [distance, nearest];
+            else if (distance < second) second = distance;
+          }
+        }
+        const web = (1 - THREE.MathUtils.smoothstep(second - nearest, 0, 0.34)) ** 1.6;
+
+        const offset = (row * SIZE + column) * 4;
+        image.data[offset] = 127.5 + slopeX * 26;
+        image.data[offset + 1] = 127.5 + slopeZ * 26;
+        image.data[offset + 2] = web * 255;
+        image.data[offset + 3] = 255;
+      }
+    }
+    context.putImageData(image, 0, 0);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+/** Shared by the ocean, the rivers and the lakes. */
+const rippleUniforms = {
+  uRipples: { value: createRippleTexture() },
+  /** Scroll offsets of the two layers of ripples. */
+  uDrift: { value: new THREE.Vector4() },
+};
+
+const RIPPLE_PARS = `
+      uniform sampler2D uRipples;
+      uniform vec4 uDrift;
+      // Slope of the waves in xy, web of light in z. Two layers sliding across each other never seem to repeat.
+      vec3 ripples(vec2 at) {
+        vec3 a = texture2D(uRipples, at + uDrift.xy).rgb;
+        vec3 b = texture2D(uRipples, mat2(0.8, 0.6, -0.6, 0.8) * at * 0.83 + uDrift.zw).rgb;
+        return vec3(a.xy + b.xy - 1.0, min(a.z, b.z));
+      }`;
+
 const oceanUniforms = {
   uTime: { value: 0 },
   uShore: { value: createShoreMap() },
   uShallow: { value: new THREE.Color() },
   uFoam: { value: 0 },
+  uGlint: { value: new THREE.Color() },
+  uGrid: { value: new THREE.Color() },
+  uGridOpacity: { value: 0 },
+  uSheen: { value: 1 },
 };
+
+const glsl = (value: number) => value.toFixed(6);
 
 const OCEAN_MATERIAL = new THREE.MeshStandardMaterial({ roughness: 0.42 });
 OCEAN_MATERIAL.onBeforeCompile = (shader) => {
-  Object.assign(shader.uniforms, oceanUniforms);
+  Object.assign(shader.uniforms, oceanUniforms, rippleUniforms);
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nvarying vec2 vSea;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSea = (modelMatrix * vec4(position, 1.0)).xz;');
@@ -1129,33 +1860,136 @@ OCEAN_MATERIAL.onBeforeCompile = (shader) => {
       uniform float uTime;
       uniform sampler2D uShore;
       uniform vec3 uShallow;
-      uniform float uFoam;`,
+      uniform float uFoam;
+      uniform vec3 uGlint;
+      uniform vec3 uGrid;
+      uniform float uGridOpacity;
+      uniform float uSheen;
+      ${RIPPLE_PARS}`,
     )
     .replace(
       '#include <color_fragment>',
       `#include <color_fragment>
       float swell = sin(vSea.x * 0.55 + uTime * 0.35 + sin(vSea.y * 0.45 + uTime * 0.2) * 1.4);
-      float chop = sin(vSea.x * 1.5 - uTime * 0.4 + sin(vSea.y * 0.7 + vSea.x * 0.23) * 2.1)
-        * sin(vSea.y * 4.6 + uTime * 0.7 + sin(vSea.x * 0.8 + vSea.y * 0.31) * 1.7);
-      float seaFade = 1.0 - smoothstep(45.0, 140.0, distance(vSea, cameraPosition.xz));
+      float seaDistance = distance(vSea, cameraPosition.xz);
+      float eyeDistance = length(vViewPosition);
+      float seaFade = 1.0 - smoothstep(45.0, 140.0, seaDistance);
       diffuseColor.rgb *= 1.0 + swell * 0.04 * seaFade;
-      diffuseColor.rgb += diffuseColor.rgb * smoothstep(0.8, 1.0, chop) * 0.12 * seaFade;
 
       vec2 shoreUv = (vSea - vec2(${SHORE_MAP.x.toFixed(1)}, ${SHORE_MAP.z.toFixed(1)})) / ${SHORE_MAP.size.toFixed(1)};
       float shore = texture2D(uShore, shoreUv).r;
+
+      // Ripples up close, broad waves from afar: each fades out before it gets too fine to see.
+      vec3 fine = ripples(vSea / 2.1) * (1.0 - smoothstep(6.0, 24.0, eyeDistance));
+      vec3 broad = ripples(vSea / 15.0) * smoothstep(5.0, 24.0, eyeDistance) * (1.0 - smoothstep(70.0, 190.0, eyeDistance));
+      float web = fine.z * (0.5 + shore * 0.3) + broad.z * 0.7;
+
+      // Meridians and parallels every two degrees, engraved into the deep sea as on a globe.
+      vec2 degrees2 = vec2(
+        vSea.x / ${glsl(GEO_SCALE)} + ${glsl(GEO_ORIGIN_LNG)},
+        degrees(2.0 * atan(exp(${glsl(mercatorY(GEO_ORIGIN_LAT))} - vSea.y / ${glsl((GEO_SCALE * 180) / Math.PI)}))) - 90.0
+      ) / 2.0;
+      vec2 gridPixel = fwidth(degrees2);
+      vec2 gridLine = 1.0 - smoothstep(0.5, 1.4, abs(fract(degrees2 - 0.5) - 0.5) / gridPixel);
+      gridLine *= 1.0 - smoothstep(0.02, 0.08, gridPixel);
+      float graticule = max(gridLine.x, gridLine.y) * (1.0 - smoothstep(0.0, 0.35, shore));
+
       diffuseColor.rgb = mix(diffuseColor.rgb, uShallow, smoothstep(0.0, 0.95, shore) * 0.85);
+      diffuseColor.rgb += uGlint * web * diffuseColor.rgb;
+      diffuseColor.rgb = mix(diffuseColor.rgb, uGrid, graticule * uGridOpacity);
       // Two thin lines of foam travel outwards from every beach and dissolve.
       float wave = fract((1.0 - shore) * 2.2 - uTime * 0.1);
       float foam = smoothstep(0.0, 0.06, wave) * (1.0 - smoothstep(0.06, 0.2, wave));
       diffuseColor.rgb += foam * smoothstep(0.25, 0.95, shore) * uFoam;`,
     )
     .replace(
+      '#include <normal_fragment_maps>',
+      `#include <normal_fragment_maps>
+      vec2 tilt = fine.xy * 0.1 + broad.xy * 0.045;
+      normal = normalize(normal + (viewMatrix * vec4(tilt.x, 0.0, tilt.y, 0.0)).xyz);`,
+    )
+    .replace(
+      '#include <lights_physical_fragment>',
+      '#include <lights_physical_fragment>\nmaterial.specularColor *= uSheen;',
+    )
+    .replace(
       '#include <fog_fragment>',
       `#include <fog_fragment>
       // Melts into the horizon just before the edge of the plane, whatever the zoom.
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(${(OCEAN_SIZE * 0.36).toFixed(1)}, ${(OCEAN_SIZE * 0.49).toFixed(1)}, distance(vSea, cameraPosition.xz)));`,
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(${(OCEAN_SIZE * 0.36).toFixed(1)}, ${(OCEAN_SIZE * 0.49).toFixed(1)}, seaDistance));`,
     );
 };
+
+const inlandUniforms = {
+  uShallow: { value: new THREE.Color() },
+  uBank: { value: new THREE.Color() },
+  uGlint: { value: new THREE.Color() },
+};
+
+/** Glossier than the sea. Like the roads, rivers keep a readable width at every zoom level. */
+const INLAND_WATER_MATERIAL = new THREE.MeshStandardMaterial({ roughness: 0.2 });
+INLAND_WATER_MATERIAL.onBeforeCompile = (shader) => {
+  Object.assign(shader.uniforms, inlandUniforms, rippleUniforms);
+  shader.vertexShader = shader.vertexShader
+    .replace(
+      '#include <common>',
+      '#include <common>\nattribute vec3 aSide;\nattribute float aEdge;\nvarying float vEdge;\nvarying vec2 vWater;',
+    )
+    .replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      float eyeDistance = distance(cameraPosition, position);
+      transformed += aSide * clamp(eyeDistance * 0.04, 1.0, 4.0);
+      // Rises with the roads above it, as the depth buffer gets coarser.
+      transformed.y += eyeDistance * eyeDistance * 0.0000017;
+      vEdge = aEdge;
+      vWater = transformed.xz;`,
+    );
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      '#include <common>',
+      `#include <common>
+      varying float vEdge;
+      varying vec2 vWater;
+      uniform vec3 uShallow;
+      uniform vec3 uBank;
+      uniform vec3 uGlint;
+      ${RIPPLE_PARS}`,
+    )
+    .replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      float edge = abs(vEdge);
+      vec3 water = ripples(vWater / 1.7) * (1.0 - smoothstep(5.0, 30.0, length(vViewPosition)));
+      diffuseColor.rgb = mix(diffuseColor.rgb, uShallow, smoothstep(0.15, 0.95, edge));
+      diffuseColor.rgb += uGlint * water.z * 0.13;
+      // From afar only the water itself is left, or a thin river would turn to sand.
+      float sand = smoothstep(0.84, 0.92, edge) * (1.0 - smoothstep(12.0, 45.0, length(vViewPosition)));
+      diffuseColor.rgb = mix(diffuseColor.rgb, uBank, sand);`,
+    )
+    .replace(
+      '#include <roughnessmap_fragment>',
+      '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.9, sand);',
+    )
+    .replace(
+      '#include <normal_fragment_maps>',
+      `#include <normal_fragment_maps>
+      normal = normalize(normal + (viewMatrix * vec4(water.x, 0.0, water.y, 0.0)).xyz * 0.16 * (1.0 - sand));`,
+    );
+};
+
+function InlandWater({ timeOfDay }: { timeOfDay: TimeOfDay }) {
+  useLayoutEffect(() => {
+    const { deep, shallow, bank, glint, glow } = INLAND_WATER_LOOK[timeOfDay];
+    INLAND_WATER_MATERIAL.color.set(deep);
+    INLAND_WATER_MATERIAL.emissive.set(deep).multiplyScalar(glow);
+    inlandUniforms.uShallow.value.set(shallow);
+    inlandUniforms.uBank.value.set(bank);
+    inlandUniforms.uGlint.value.set(glint);
+  }, [timeOfDay]);
+
+  return <mesh geometry={INLAND_WATER} material={INLAND_WATER_MATERIAL} receiveShadow />;
+}
 
 const OCEAN_GEOMETRY = new THREE.PlaneGeometry(OCEAN_SIZE, OCEAN_SIZE).rotateX(-Math.PI / 2);
 
@@ -1185,11 +2019,17 @@ function Ocean({ timeOfDay }: { timeOfDay: TimeOfDay }) {
     OCEAN_MATERIAL.emissive.set(look.deep).multiplyScalar(look.glow);
     oceanUniforms.uShallow.value.set(look.shallow).multiplyScalar(0.85);
     oceanUniforms.uFoam.value = look.foam;
+    oceanUniforms.uGlint.value.set(look.glint).multiplyScalar(look.shimmer);
+    oceanUniforms.uGrid.value.set(look.grid);
+    oceanUniforms.uGridOpacity.value = look.gridOpacity;
+    oceanUniforms.uSheen.value = look.sheen;
   }, [look]);
 
   useFrame(({ clock, camera }) => {
     const time = clock.elapsedTime;
     oceanUniforms.uTime.value = time;
+    // Tiles repeat at whole numbers; staying below one keeps the offsets precise.
+    rippleUniforms.uDrift.value.set((time * 0.021) % 1, (time * 0.013) % 1, (time * -0.016) % 1, (time * 0.019) % 1);
     // Slides along with the camera, so its edge always lies beyond the fog.
     surface.current?.position.set(camera.position.x, 0, camera.position.z);
 
@@ -1220,35 +2060,49 @@ function Ocean({ timeOfDay }: { timeOfDay: TimeOfDay }) {
 }
 
 /* -------------------------------------------------------------------------------------------------
- * Korea Strait ferry
+ * Ships
  * ---------------------------------------------------------------------------------------------- */
 
-/** Bow points along +x. */
-const FERRY = (() => {
-  const hull = (color: string, inset: number, bottom: number, top: number): Part => {
-    const shape = new THREE.Shape();
-    shape.moveTo(-0.5 + inset, -0.16 + inset);
-    shape.lineTo(0.2, -0.16 + inset);
-    shape.quadraticCurveTo(0.44, -0.13 + inset, 0.6 - inset * 1.6, 0);
-    shape.quadraticCurveTo(0.44, 0.13 - inset, 0.2, 0.16 - inset);
-    shape.lineTo(-0.5 + inset, 0.16 - inset);
-    const geometry = new THREE.ExtrudeGeometry(shape, { depth: top - bottom, bevelEnabled: false, curveSegments: 8 });
-    geometry.rotateX(-Math.PI / 2);
-    geometry.translate(0, bottom, 0);
-    return tint(geometry, color);
-  };
-  return buildModel([
-    hull('#d93a34', 0.02, -0.06, 0.07),
-    hull('#ffffff', 0, 0.07, 0.19),
-    hull('#e4483f', -0.004, 0.115, 0.135),
-    hull('#e9c79a', 0.02, 0.19, 0.196),
+interface ShipModel {
+  solid: THREE.BufferGeometry;
+  lamps: THREE.BufferGeometry;
+}
+
+/** Level slice of a ship's hull. The bow points along +x. */
+function hullSlice(color: string, inset: number, bottom: number, top: number): Part {
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.5 + inset, -0.16 + inset);
+  shape.lineTo(0.2, -0.16 + inset);
+  shape.quadraticCurveTo(0.44, -0.13 + inset, 0.6 - inset * 1.6, 0);
+  shape.quadraticCurveTo(0.44, 0.13 - inset, 0.2, 0.16 - inset);
+  shape.lineTo(-0.5 + inset, 0.16 - inset);
+  const geometry = new THREE.ExtrudeGeometry(shape, { depth: top - bottom, bevelEnabled: false, curveSegments: 8 });
+  geometry.rotateX(-Math.PI / 2);
+  geometry.translate(0, bottom, 0);
+  return tint(geometry, color);
+}
+
+const FERRY_LAMPS = buildModel([
+  ...[-0.29, -0.19, -0.09, 0.01, 0.11].flatMap((x) => [
+    box('#fff0bd', [0.045, 0.028, 0.004], x, 0.241, 0.119),
+    box('#fff0bd', [0.045, 0.028, 0.004], x, 0.241, -0.119),
+  ]),
+  ball('#ff6b57', 0.014, 0.03, 0.56, 0),
+]);
+
+const createFerry = (keel: string, stripe: string, glass: string): ShipModel => ({
+  solid: buildModel([
+    hullSlice(keel, 0.02, -0.06, 0.07),
+    hullSlice('#ffffff', 0, 0.07, 0.19),
+    hullSlice(stripe, -0.004, 0.115, 0.135),
+    hullSlice('#e9c79a', 0.02, 0.19, 0.196),
     clay('#ffffff', [0.58, 0.12, 0.23], -0.1, 0.19, 0),
-    box('#5c9ed0', [0.5, 0.04, 0.236], -0.1, 0.235, 0),
+    box(glass, [0.5, 0.04, 0.236], -0.1, 0.235, 0),
     clay('#ffffff', [0.42, 0.09, 0.19], -0.12, 0.305, 0),
-    box('#5c9ed0', [0.36, 0.032, 0.196], -0.12, 0.335, 0),
+    box(glass, [0.36, 0.032, 0.196], -0.12, 0.335, 0),
     clay('#ffffff', [0.12, 0.075, 0.2], 0.1, 0.305, 0),
     box('#35506b', [0.012, 0.035, 0.16], 0.162, 0.33, 0),
-    cylinder('#e4483f', [0.045, 0.055, 0.13], -0.22, 0.39, 0),
+    cylinder(stripe, [0.045, 0.055, 0.13], -0.22, 0.39, 0),
     cylinder('#ffffff', [0.047, 0.05, 0.03], -0.22, 0.44, 0),
     cylinder('#3a4354', [0.046, 0.046, 0.018], -0.22, 0.515, 0),
     cylinder('#ffffff', [0.006, 0.008, 0.16], 0.03, 0.39, 0, 6),
@@ -1257,86 +2111,198 @@ const FERRY = (() => {
       ball('#ff8a3c', 0.022, x, 0.225, -0.13, 0.8),
     ]),
     curvedRoof('#ffffff', { base: [0.14, 0.22], top: [0.1, 0.16], height: 0.02, lift: 0 }, 0.1, 0.38, 0),
-  ]);
-})();
-
-const FERRY_WINDOWS = buildModel([
-  ...[-0.29, -0.19, -0.09, 0.01, 0.11].flatMap((x) => [
-    box('#fff0bd', [0.045, 0.028, 0.004], x, 0.241, 0.119),
-    box('#fff0bd', [0.045, 0.028, 0.004], x, 0.241, -0.119),
   ]),
-  ball('#ff6b57', 0.014, 0.03, 0.56, 0),
-]);
+  lamps: FERRY_LAMPS,
+});
 
-/** Open chevron trailing behind the stern. */
+/** Sail in the plane of the hull, bellied out to one side by the wind. */
+function sail(color: string, foot: Ground, head: Ground, clew: Ground): Part {
+  const ROWS = 6;
+  const positions: number[] = [];
+  // The corners span the sail: u from the foot to the head, v from the luff to the clew.
+  const at = (u: number, v: number): [number, number, number] => {
+    const width = (1 - u) * v;
+    return [
+      foot[0] + (head[0] - foot[0]) * u + (clew[0] - foot[0]) * width,
+      foot[1] + (head[1] - foot[1]) * u + (clew[1] - foot[1]) * width,
+      0.09 * Math.sin(v * Math.PI) * Math.sin((u * 0.85 + 0.1) * Math.PI),
+    ];
+  };
+  for (const flip of [false, true]) {
+    for (let i = 0; i < ROWS; i++) {
+      for (let j = 0; j < ROWS; j++) {
+        const [a, b] = [at(i / ROWS, j / ROWS), at(i / ROWS, (j + 1) / ROWS)];
+        const [c, d] = [at((i + 1) / ROWS, j / ROWS), at((i + 1) / ROWS, (j + 1) / ROWS)];
+        if (flip) positions.push(...a, ...c, ...b, ...b, ...c, ...d);
+        else positions.push(...a, ...b, ...c, ...b, ...d, ...c);
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  return tint(geometry, color);
+}
+
+const SAILBOAT: ShipModel = {
+  solid: buildModel([
+    hullSlice('#2f6f9f', 0.03, -0.06, 0.05),
+    hullSlice('#ffffff', 0, 0.05, 0.12),
+    hullSlice('#d9a86c', 0.02, 0.12, 0.126),
+    clay('#ffffff', [0.26, 0.06, 0.15], -0.02, 0.12, 0),
+    rod('#e8ddc8', [0.08, 0.1, 0], [0.08, 1.12, 0], 0.012),
+    rod('#e8ddc8', [0.08, 0.24, 0], [-0.44, 0.24, 0], 0.01),
+    sail('#ffffff', [0.06, 0.27], [0.06, 1.08], [-0.42, 0.27]),
+    sail('#fff1e6', [0.56, 0.16], [0.1, 0.96], [0.12, 0.2]),
+  ]),
+  lamps: ball('#fff0bd', 0.022, 0.08, 1.14, 0),
+};
+
+/** Open V trailing behind the stern, painted white on black: it dissolves towards every edge. */
 const WAKE_GEOMETRY = buildModel(
   [1, -1].map((side) => {
-    const arm = new THREE.PlaneGeometry(0.34, 0.035).rotateX(-Math.PI / 2);
-    arm.translate(-0.17, 0, 0);
+    const [LENGTH, WIDTH] = [0.4, 0.055];
+    const arm = tint(new THREE.PlaneGeometry(LENGTH, WIDTH, 6, 2).rotateX(-Math.PI / 2), '#ffffff');
+    const position = arm.getAttribute('position');
+    const colors = arm.getAttribute('color');
+    for (let i = 0; i < position.count; i++) {
+      const along = position.getX(i) / LENGTH + 0.5;
+      const foam = (1 - (Math.abs(position.getZ(i)) / WIDTH) * 2) * along ** 1.4;
+      colors.setXYZ(i, foam, foam, foam);
+    }
+    arm.translate(-LENGTH / 2, 0, 0);
     arm.rotateY(side * 0.5);
-    return tint(arm, '#ffffff');
+    return arm;
   }),
 );
 
-const WAKES = [0, 1, 2, 3, 4];
+/** One long V spreading from the hull, and small waves that run down between its arms. */
+const WAKE_COUNT = 5;
 
-/** Sea part of the real Busan ↔ Hakata crossing, from harbour mouth to harbour mouth. */
-const FERRY_LANE = new THREE.CatmullRomCurve3(
-  buildRealRouteWaypoints(latLonToScene(35.1155, 129.0495), latLonToScene(33.6063, 130.3986), 'ferry')
-    .filter(([x, y, z]) => y < LAND_BASE_Y / 2 && LANDMASSES.every((land) => !isInside(land, x, z) && coastDistance(land, x, z) > 0.22))
-    .map(([x, , z]) => new THREE.Vector3(x, 0, z)),
-  false,
-  'centripetal',
-);
-const FERRY_SCALE = 0.4;
-/** Seconds for a round trip. */
-const FERRY_PERIOD = 150;
+/** Additive, so that the shade of an instance works as its opacity and one draw call does for a whole wake. */
+const WAKE_MATERIAL = new THREE.MeshBasicMaterial({
+  vertexColors: true,
+  blending: THREE.AdditiveBlending,
+  transparent: true,
+  depthWrite: false,
+  fog: false,
+});
 
-function Ferry({ lit }: { lit: boolean }) {
+interface Voyage {
+  model: ShipModel;
+  lane: THREE.CatmullRomCurve3;
+  scale: number;
+  /** Seconds for a round trip. */
+  period: number;
+  /** Share of the round trip already covered at the start. */
+  start: number;
+  /** How far the ship rolls, and how far it leans away from the wind. */
+  roll: number;
+  heel: number;
+  wake: number;
+}
+
+const FERRY_VOYAGE: Voyage = {
+  model: createFerry('#d93a34', '#e4483f', '#5c9ed0'),
+  // Sea part of the real Busan ↔ Hakata crossing, from harbour mouth to harbour mouth
+  lane: smoothCurve(
+    buildRealRouteWaypoints(latLonToScene(35.1155, 129.0495), latLonToScene(33.6063, 130.3986), 'ferry')
+      .filter(([x, y, z]) => y < LAND_BASE_Y / 2 && LANDMASSES.every((land) => !isInside(land, x, z) && coastDistance(land, x, z) > 0.22))
+      .map(([x, , z]): Ground => [x, z]),
+    false,
+  ),
+  scale: 0.4,
+  period: 150,
+  start: 0.2,
+  roll: 0.03,
+  heel: 0,
+  wake: 0.55,
+};
+
+const VOYAGES: Voyage[] = [
+  FERRY_VOYAGE,
+  {
+    ...FERRY_VOYAGE,
+    model: createFerry('#1f6f8f', '#17a2a8', '#4f88b8'),
+    // Wando ↔ Jeju
+    lane: smoothCurve(
+      ([[34.2, 126.88], [34.05, 126.81], [33.82, 126.68], [33.59, 126.56]] as const).map(([lat, lng]) => latLonToXZ(lat, lng)),
+      false,
+    ),
+    scale: 0.36,
+    period: 110,
+    start: 0.05,
+  },
+  {
+    model: SAILBOAT,
+    // Around the Harima Sea, the eastern Seto Inland Sea
+    lane: smoothCurve(
+      ([[34.62, 134.62], [34.55, 134.75], [34.44, 134.66], [34.42, 134.52], [34.52, 134.5]] as const).map(([lat, lng]) => latLonToXZ(lat, lng)),
+      true,
+    ),
+    scale: 0.24,
+    period: 170,
+    start: 0.1,
+    roll: 0.04,
+    heel: 0.13,
+    wake: 0.35,
+  },
+];
+
+const wakeMatrix = new THREE.Matrix4();
+const wakeColor = new THREE.Color();
+
+function Ship({ model, lane, scale, period, start, roll, heel, wake, lit }: Voyage & { lit: boolean }) {
   const ship = useRef<THREE.Group>(null);
   const hull = useRef<THREE.Group>(null);
-  const wakes = useRef<THREE.Group>(null);
+  const wakes = useRef<THREE.InstancedMesh>(null);
   const tangent = useRef(new THREE.Vector3());
 
   useFrame(({ clock }, delta) => {
     const time = clock.elapsedTime;
-    const phase = (time / FERRY_PERIOD + 0.2) * Math.PI * 2;
-    // Eases out of one harbour and into the other, turning around while it is nearly still.
-    const progress = 0.5 - 0.5 * Math.cos(phase);
-    const heading = Math.sin(phase) >= 0 ? 1 : -1;
+    const phase = (time / period + start) * Math.PI * 2;
+    // Ferries ease out of one harbour and into the other, turning around while they are nearly still.
+    const progress = lane.closed ? (time / period + start) % 1 : 0.5 - 0.5 * Math.cos(phase);
+    const heading = lane.closed || Math.sin(phase) >= 0 ? 1 : -1;
+    const speed = lane.closed ? 1 : Math.abs(Math.sin(phase));
     if (ship.current && hull.current) {
-      FERRY_LANE.getPointAt(progress, ship.current.position);
-      FERRY_LANE.getTangentAt(progress, tangent.current).multiplyScalar(heading);
+      lane.getPointAt(progress, ship.current.position);
+      lane.getTangentAt(progress, tangent.current).multiplyScalar(heading);
       const course = Math.atan2(-tangent.current.z, tangent.current.x);
       const turn = THREE.MathUtils.euclideanModulo(course - ship.current.rotation.y + Math.PI, Math.PI * 2) - Math.PI;
       ship.current.rotation.y += turn * (1 - Math.exp(-Math.min(delta, 0.1) * 0.8));
       hull.current.position.y = Math.sin(time * 1.3) * 0.012;
-      hull.current.rotation.x = Math.sin(time * 1.1) * 0.03;
+      hull.current.rotation.x = heel + Math.sin(time * 1.1) * roll;
       hull.current.rotation.z = Math.sin(time * 0.9 + 1) * 0.018;
     }
-    const speed = Math.abs(Math.sin(phase));
-    wakes.current?.children.forEach((child, index) => {
-      const life = (time * 0.32 + index / WAKES.length) % 1;
-      child.position.x = -0.42 - life * 1.0;
-      child.scale.set(0.6 + life * 0.8, 1, 0.6 + life * 1.2);
-      const material = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
-      material.opacity = (1 - life) * 0.7 * speed;
-    });
+    if (wakes.current) {
+      wakeMatrix.makeScale(4.4, 1, 1.9 + Math.sin(time * 1.7) * 0.06).setPosition(-0.1, 0, 0);
+      wakes.current.setMatrixAt(0, wakeMatrix);
+      wakes.current.setColorAt(0, wakeColor.setScalar(wake * speed));
+      for (let index = 1; index < WAKE_COUNT; index++) {
+        const life = (time * 0.32 + index / (WAKE_COUNT - 1)) % 1;
+        wakeMatrix.makeScale(0.4 + life * 0.5, 1, 0.45 + life * 1.1).setPosition(-0.44 - life * 0.9, 0, 0);
+        wakes.current.setMatrixAt(index, wakeMatrix);
+        wakes.current.setColorAt(index, wakeColor.setScalar(Math.sin(life * Math.PI) * 0.5 * wake * speed));
+      }
+      wakes.current.instanceMatrix.needsUpdate = true;
+      if (wakes.current.instanceColor) wakes.current.instanceColor.needsUpdate = true;
+    }
   });
 
   return (
-    <group ref={ship} scale={FERRY_SCALE}>
+    <group ref={ship} scale={scale}>
       <group ref={hull}>
-        <mesh geometry={FERRY} material={SOLID_MATERIAL} castShadow receiveShadow />
-        <mesh geometry={FERRY_WINDOWS} material={lampMaterial(lit)} />
+        <mesh geometry={model.solid} material={SOLID_MATERIAL} castShadow receiveShadow />
+        <mesh geometry={model.lamps} material={lampMaterial(lit)} />
       </group>
-      <group ref={wakes} position={[0, 0.05, 0]}>
-        {WAKES.map((index) => (
-          <mesh key={index} geometry={WAKE_GEOMETRY} renderOrder={1}>
-            <meshBasicMaterial color="#ffffff" transparent opacity={0} depthWrite={false} />
-          </mesh>
-        ))}
-      </group>
+      <instancedMesh
+        ref={wakes}
+        args={[WAKE_GEOMETRY, WAKE_MATERIAL, WAKE_COUNT]}
+        position={[0, 0.05, 0]}
+        renderOrder={1}
+        frustumCulled={false}
+      />
     </group>
   );
 }
@@ -1645,7 +2611,10 @@ export function DioramaWorld({ timeOfDay, locale, showLabels = true, pickMode, o
   return (
     <group>
       <Ocean timeOfDay={timeOfDay} />
-      <Ferry lit={lit} />
+      {VOYAGES.map((voyage, index) => (
+        <Ship key={index} {...voyage} lit={lit} />
+      ))}
+      <Lighthouses timeOfDay={timeOfDay} />
 
       <group {...pickHandlers}>
         <mesh geometry={LAND_GEOMETRY} material={LAND_MATERIAL} castShadow receiveShadow />
@@ -1673,10 +2642,11 @@ export function DioramaWorld({ timeOfDay, locale, showLabels = true, pickMode, o
         decay={1.6}
       />
 
+      <InlandWater timeOfDay={timeOfDay} />
       <Network timeOfDay={timeOfDay} />
 
-      {TREE_GROUPS.map(({ geometry, items }, index) => (
-        <Scatter key={index} geometry={geometry} items={items} />
+      {TREE_GROUPS.map(({ geometry, items, shades }, index) => (
+        <Scatter key={index} geometry={geometry} items={items} material={TREE_MATERIAL} shades={shades} />
       ))}
       {HOUSE_GROUPS.map(({ geometry, windows, items }, index) => (
         <group key={index}>

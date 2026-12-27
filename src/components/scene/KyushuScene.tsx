@@ -1,6 +1,7 @@
-import { Component, Suspense, memo, useMemo, useRef } from 'react';
+import { Component, Suspense, memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
-import { Canvas } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import * as THREE from 'three';
 import { CAMERA_PRESETS } from '../../data/presets';
 import { translate } from '../../i18n/translations';
 import type {
@@ -107,6 +108,31 @@ const CANVAS_CAMERA = {
   far: 650,
 };
 const CANVAS_DPR: [number, number] = [1, 2];
+/** Exposure is left out: these are applied again on every render and would undo its transitions. */
+const CANVAS_GL = {
+  antialias: true,
+  powerPreference: 'high-performance',
+  toneMapping: THREE.ACESFilmicToneMapping,
+} as const;
+
+const EXPOSURE: Record<TimeOfDay, number> = { day: 1.04, sunset: 1.08, night: 1.15 };
+
+/** Eases the exposure like eyes getting used to the light when the time of day changes. */
+function Exposure({ timeOfDay }: { timeOfDay: TimeOfDay }) {
+  const gl = useThree((state) => state.gl);
+  const target = EXPOSURE[timeOfDay];
+  const [initial] = useState(target);
+
+  useLayoutEffect(() => {
+    gl.toneMappingExposure = initial;
+  }, [gl, initial]);
+
+  useFrame((_, delta) => {
+    gl.toneMappingExposure = THREE.MathUtils.damp(gl.toneMappingExposure, target, 4, delta);
+  });
+
+  return null;
+}
 
 interface StaticWorldProps {
   timeOfDay: TimeOfDay;
@@ -179,7 +205,8 @@ export function KyushuScene({
     // `isolate` keeps the pin labels' z-index below the app's own overlays.
     <div className="relative isolate h-full w-full">
       <SceneErrorBoundary locale={locale}>
-        <Canvas shadows dpr={CANVAS_DPR} camera={CANVAS_CAMERA}>
+        <Canvas shadows="soft" dpr={CANVAS_DPR} camera={CANVAS_CAMERA} gl={CANVAS_GL}>
+          <Exposure timeOfDay={timeOfDay} />
           <StaticWorld
             timeOfDay={timeOfDay}
             locale={locale}

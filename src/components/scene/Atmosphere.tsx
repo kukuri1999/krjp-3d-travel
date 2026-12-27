@@ -1,53 +1,62 @@
-import { useMemo, useRef } from 'react';
-import { Stars } from '@react-three/drei';
-import { useFrame } from '@react-three/fiber';
+import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { TimeOfDay } from '../../types/trip';
+import { seededRandom } from './Landmarks';
 
 export interface AtmosphereProps {
   timeOfDay: TimeOfDay;
 }
 
+type Direction = [x: number, y: number, z: number];
+
 interface SkyPalette {
   /** Horizon color, shared by the background, the fog and the bottom of the sky dome. */
   horizon: string;
   zenith: string;
+  /** Band of light just above the horizon. `towardsSun` gathers it around the sun: 0 all around, 1 on its side only. */
+  glow: { color: string; strength: number; towardsSun: number };
   ambient: [color: string, intensity: number];
   hemisphere: [sky: string, ground: string, intensity: number];
   /** `direction` points from the ground towards the sun. */
-  sun: { color: string; intensity: number; direction: [number, number, number] };
-  cloud: string;
-  cloudGlow: string;
+  sun: { color: string; intensity: number; direction: Direction };
+  /** Light from behind the scene, without shadows, that draws a bright edge along ridges and roofs. */
+  rim: { color: string; intensity: number; direction: Direction };
+  /** `belly` tints the underside, `glow` is light scattered inside of the cloud. */
+  cloud: { crown: string; belly: string; glow: string };
 }
 
 const PALETTES: Record<TimeOfDay, SkyPalette> = {
   day: {
     horizon: '#ccecff',
-    zenith: '#7cc8f7',
-    ambient: ['#ffffff', 0.55],
-    hemisphere: ['#dff4ff', '#cfe6b0', 1.0],
-    sun: { color: '#fff1d2', intensity: 2.7, direction: [13, 24, 13] },
-    cloud: '#ffffff',
-    cloudGlow: '#7f8e99',
+    zenith: '#6fbff5',
+    glow: { color: '#fff6e2', strength: 0.45, towardsSun: 0 },
+    ambient: ['#ffffff', 0.42],
+    hemisphere: ['#d2ecff', '#d6e2b2', 0.95],
+    sun: { color: '#ffeecb', intensity: 2.85, direction: [13, 24, 13] },
+    rim: { color: '#ffd9a0', intensity: 0.6, direction: [-10, 8, -20] },
+    cloud: { crown: '#ffffff', belly: '#c3d8ea', glow: '#76858f' },
   },
   sunset: {
     horizon: '#ffbe98',
-    zenith: '#d98bb0',
-    ambient: ['#ffd9c2', 0.5],
-    hemisphere: ['#ffc9b0', '#a3787f', 0.95],
-    sun: { color: '#ffad6b', intensity: 2.7, direction: [-21, 11, 11] },
-    cloud: '#ffe0d2',
-    cloudGlow: '#6b3030',
+    zenith: '#b877b4',
+    glow: { color: '#ffc983', strength: 0.7, towardsSun: 0.85 },
+    ambient: ['#ffdccb', 0.42],
+    hemisphere: ['#f8cbd3', '#93689c', 1.0],
+    sun: { color: '#ffb277', intensity: 3.1, direction: [-22, 11, 7] },
+    rim: { color: '#cf98f2', intensity: 0.55, direction: [18, 8, -14] },
+    cloud: { crown: '#ffe3cf', belly: '#cf86a4', glow: '#5e2b38' },
   },
   night: {
-    horizon: '#0f1d3a',
-    zenith: '#060c1f',
-    ambient: ['#a9b8e6', 0.42],
-    hemisphere: ['#9fb2e2', '#333f63', 0.9],
-    sun: { color: '#cddaff', intensity: 1.3, direction: [-11, 23, 9] },
-    cloud: '#a3adc6',
-    cloudGlow: '#1b2236',
+    horizon: '#2a4478',
+    zenith: '#050a1c',
+    glow: { color: '#4a6bab', strength: 0.4, towardsSun: 0 },
+    ambient: ['#9db0ea', 0.36],
+    hemisphere: ['#93a9e8', '#2b3560', 0.88],
+    sun: { color: '#dbe6ff', intensity: 1.45, direction: [-11, 23, 9] },
+    rim: { color: '#86a4ff', intensity: 0.5, direction: [14, 8, -18] },
+    cloud: { crown: '#aab6d4', belly: '#4a5684', glow: '#181f34' },
   },
 };
 
@@ -62,16 +71,22 @@ const FOG_FAR = 360;
  * Gradient dome behind everything. Fog and background colors bypass tone mapping, so the dome must too
  * (`toneMapped={false}`), otherwise it would meet the foggy ocean in a visible seam.
  */
-function createSkyDome({ horizon, zenith }: SkyPalette): THREE.BufferGeometry {
-  const geometry = new THREE.SphereGeometry(SKY_RADIUS, 32, 24);
+function createSkyDome({ horizon, zenith, glow, sun }: SkyPalette): THREE.BufferGeometry {
+  const geometry = new THREE.SphereGeometry(SKY_RADIUS, 64, 72);
   const position = geometry.getAttribute('position');
   const low = new THREE.Color(horizon);
   const high = new THREE.Color(zenith);
+  const band = new THREE.Color(glow.color);
+  const azimuth = new THREE.Vector2(sun.direction[0], sun.direction[2]).normalize();
   const color = new THREE.Color();
   const colors = new Float32Array(position.count * 3);
   for (let i = 0; i < position.count; i++) {
-    const height = THREE.MathUtils.smoothstep(position.getY(i) / SKY_RADIUS, 0.04, 0.75);
-    color.lerpColors(low, high, height).toArray(colors, i * 3);
+    const [x, y, z] = [position.getX(i) / SKY_RADIUS, position.getY(i) / SKY_RADIUS, position.getZ(i) / SKY_RADIUS];
+    color.lerpColors(low, high, THREE.MathUtils.smoothstep(y, 0.04, 0.75));
+    // Starts from nothing at the horizon itself, which has to match the fog.
+    const height = THREE.MathUtils.smoothstep(y, 0, 0.07) * (1 - THREE.MathUtils.smoothstep(y, 0.07, 0.42));
+    const facing = Math.max(0, x * azimuth.x + z * azimuth.y) ** 2;
+    color.lerp(band, height * glow.strength * THREE.MathUtils.lerp(1, facing, glow.towardsSun)).toArray(colors, i * 3);
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   return geometry;
@@ -83,40 +98,192 @@ const SKY_DOMES: Record<TimeOfDay, THREE.BufferGeometry> = {
   night: createSkyDome(PALETTES.night),
 };
 
+/* -------------------------------------------------------------------------- */
+/* Setting sun and stars                                                       */
+/* -------------------------------------------------------------------------- */
+
+/** Both hang just inside the sky dome. */
+const SKY_OBJECT_DISTANCE = SKY_RADIUS * 0.94;
+/** The camera never looks up by more than about 13 degrees, so everything stays low. */
+const SUN_ELEVATION = THREE.MathUtils.degToRad(5);
+const HALO_RADIUS = SKY_OBJECT_DISTANCE * Math.tan(THREE.MathUtils.degToRad(15));
+
+/** Drawn on black, for additive blending: a bright disc inside of a wide, soft halo. */
+function createSunTexture(): THREE.CanvasTexture {
+  const SIZE = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = SIZE;
+  const context = canvas.getContext('2d');
+  if (context) {
+    const middle = SIZE / 2;
+    const halo = context.createRadialGradient(middle, middle, 0, middle, middle, middle);
+    halo.addColorStop(0, '#ffe9b8');
+    halo.addColorStop(0.115, '#ffdf9e');
+    halo.addColorStop(0.135, '#8f3a35');
+    halo.addColorStop(0.3, '#4c1c20');
+    halo.addColorStop(0.6, '#1a090d');
+    halo.addColorStop(1, '#000000');
+    context.fillStyle = halo;
+    context.fillRect(0, 0, SIZE, SIZE);
+    // Gone below the horizon, where the edge of the ocean would cut through it.
+    const haze = context.createLinearGradient(0, middle * 1.12, 0, middle * 1.42);
+    haze.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    haze.addColorStop(1, 'rgba(0, 0, 0, 1)');
+    context.fillStyle = haze;
+    context.fillRect(0, middle, SIZE, middle);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+const SETTING_SUN_GEOMETRY = (() => {
+  const [x, , z] = PALETTES.sunset.sun.direction;
+  const geometry = new THREE.PlaneGeometry(HALO_RADIUS * 2, HALO_RADIUS * 2);
+  geometry.translate(0, 0, -SKY_OBJECT_DISTANCE);
+  geometry.rotateX(SUN_ELEVATION);
+  geometry.rotateY(Math.atan2(-x, -z));
+  return geometry;
+})();
+
+const SETTING_SUN_MATERIAL = new THREE.MeshBasicMaterial({
+  map: createSunTexture(),
+  blending: THREE.AdditiveBlending,
+  transparent: true,
+  depthWrite: false,
+  fog: false,
+  toneMapped: false,
+});
+
+const STAR_COUNT = 2600;
+
+const STAR_GEOMETRY = (() => {
+  const random = seededRandom(7);
+  const positions = new Float32Array(STAR_COUNT * 3);
+  const colors = new Float32Array(STAR_COUNT * 3);
+  /** x: size in pixels, y: phase, z: speed of the twinkling. */
+  const stars = new Float32Array(STAR_COUNT * 3);
+  const tones = ['#ffffff', '#cfdcff', '#aebfff', '#ffe9c9'].map((tone) => new THREE.Color(tone));
+  for (let i = 0; i < STAR_COUNT; i++) {
+    // Denser towards the horizon, the only part of the sky that comes into view.
+    const y = 0.015 + 0.98 * random() ** 2.2;
+    const angle = random() * Math.PI * 2;
+    const ring = Math.sqrt(1 - Math.min(1, y * y));
+    positions.set([Math.cos(angle) * ring, y, Math.sin(angle) * ring].map((value) => value * SKY_OBJECT_DISTANCE), i * 3);
+    tones[Math.floor(random() * tones.length)].toArray(colors, i * 3);
+    stars.set([1.3 + 2.7 * random() ** 5, random() * Math.PI * 2, 0.5 + random() * 1.4], i * 3);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.setAttribute('aStar', new THREE.BufferAttribute(stars, 3));
+  return geometry;
+})();
+
+const STAR_MATERIAL = new THREE.ShaderMaterial({
+  uniforms: { uTime: { value: 0 }, uPixelRatio: { value: 1 } },
+  vertexShader: `
+    attribute vec3 color;
+    attribute vec3 aStar;
+    uniform float uTime;
+    uniform float uPixelRatio;
+    varying vec3 vColor;
+    void main() {
+      float twinkle = 0.72 + 0.28 * sin(uTime * aStar.z + aStar.y);
+      // Dimmed by the haze close to the horizon.
+      float height = smoothstep(0.01, 0.12, normalize(position).y);
+      vColor = color * twinkle * mix(0.3, 1.0, height);
+      gl_PointSize = aStar.x * uPixelRatio * (0.85 + 0.15 * twinkle);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: `
+    varying vec3 vColor;
+    void main() {
+      float glow = 1.0 - smoothstep(0.1, 0.5, distance(gl_PointCoord, vec2(0.5)));
+      gl_FragColor = vec4(vColor * glow, 1.0);
+      #include <colorspace_fragment>
+    }`,
+  blending: THREE.AdditiveBlending,
+  transparent: true,
+  depthWrite: false,
+});
+
+function Stars() {
+  const pixelRatio = useThree(({ viewport }) => viewport.dpr);
+
+  useFrame(({ clock }) => {
+    STAR_MATERIAL.uniforms.uTime.value = clock.elapsedTime;
+    STAR_MATERIAL.uniforms.uPixelRatio.value = pixelRatio;
+  });
+
+  return <points geometry={STAR_GEOMETRY} material={STAR_MATERIAL} renderOrder={-9} frustumCulled={false} />;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Clouds                                                                      */
+/* -------------------------------------------------------------------------- */
+
 type Puff = [x: number, y: number, z: number, radius: number];
 
+/** Clouds sit on a level base: anything that hangs below this height is pressed flat. */
+const CLOUD_BASE_Y = -0.22;
+
 function createCloud(puffs: Puff[]): THREE.BufferGeometry {
-  return mergeGeometries(
+  const cloud = mergeGeometries(
     puffs.map(([x, y, z, radius]) => {
-      const puff = new THREE.IcosahedronGeometry(radius, 2);
-      puff.scale(1, 0.82, 1);
+      const puff = new THREE.IcosahedronGeometry(radius, radius > 0.4 ? 3 : 2);
+      puff.scale(1, 0.84, 1);
       puff.translate(x, y, z);
       return puff;
     }),
   );
+  const position = cloud.getAttribute('position');
+  for (let i = 0; i < position.count; i++) {
+    const below = CLOUD_BASE_Y - position.getY(i);
+    if (below > 0) position.setY(i, CLOUD_BASE_Y - below * 0.3);
+  }
+  return cloud;
 }
 
+/** Each one is a broad, low bank, a row of billows on top of it, and a few small wisps at its edges. */
 const CLOUD_SHAPES = [
   createCloud([
-    [0, 0.2, 0, 0.85],
-    [0.95, 0, 0.1, 0.62],
-    [-0.95, 0.02, -0.05, 0.66],
-    [1.6, -0.12, 0, 0.38],
-    [-1.62, -0.1, 0.1, 0.42],
-    [0.35, 0.05, 0.5, 0.55],
+    [0, 0, 0, 0.8],
+    [0.95, -0.06, 0.12, 0.62],
+    [-0.95, -0.04, -0.05, 0.66],
+    [0.4, -0.05, 0.55, 0.52],
+    [-0.45, -0.08, 0.5, 0.48],
+    [0.12, 0.42, -0.06, 0.62],
+    [-0.52, 0.34, -0.1, 0.46],
+    [0.66, 0.3, 0, 0.42],
+    [0.2, 0.78, -0.1, 0.36],
+    [1.58, -0.16, 0.02, 0.36],
+    [-1.6, -0.14, 0.1, 0.4],
+    [1.98, -0.2, 0.08, 0.19],
+    [-2.02, -0.2, 0.02, 0.2],
   ]),
   createCloud([
-    [-0.4, 0.12, 0, 0.7],
-    [0.5, 0.28, 0, 0.78],
-    [1.25, -0.02, 0.05, 0.5],
-    [-1.15, -0.05, 0, 0.45],
-    [0.05, -0.02, 0.48, 0.5],
+    [-0.42, 0, 0, 0.68],
+    [0.5, 0.04, 0, 0.74],
+    [1.22, -0.08, 0.05, 0.48],
+    [-1.14, -0.1, 0, 0.44],
+    [0.05, -0.08, 0.5, 0.5],
+    [0.62, 0.46, -0.05, 0.5],
+    [0.05, 0.36, -0.1, 0.44],
+    [-0.5, 0.38, 0, 0.36],
+    [0.88, -0.14, 0.42, 0.32],
+    [1.68, -0.18, 0.1, 0.24],
+    [-1.55, -0.18, 0.05, 0.22],
   ]),
   createCloud([
-    [0, 0.12, 0, 0.62],
-    [0.7, 0, 0.05, 0.46],
-    [-0.68, 0, 0, 0.44],
-    [0.1, -0.02, 0.36, 0.42],
+    [0, 0, 0, 0.6],
+    [0.7, -0.06, 0.05, 0.46],
+    [-0.68, -0.06, 0, 0.44],
+    [0.1, -0.08, 0.38, 0.42],
+    [0.16, 0.34, -0.04, 0.4],
+    [-0.3, 0.26, 0, 0.32],
+    [1.12, -0.16, 0.08, 0.24],
+    [-1.08, -0.16, 0.06, 0.22],
   ]),
 ];
 
@@ -168,30 +335,79 @@ const CLOUD_LANES: CloudLane[] = [
 /** Distance from either end of its lane within which a cloud grows or shrinks. */
 const CLOUD_FADE = 6;
 
-function Clouds({ color, glow }: { color: string; glow: string }) {
-  const group = useRef<THREE.Group>(null);
+const CLOUD_BANKS = CLOUD_SHAPES.map((geometry, shape) => ({
+  geometry,
+  lanes: CLOUD_LANES.flatMap((lane, index) => (lane.shape === shape ? [{ ...lane, phase: index * 1.7 }] : [])),
+}));
+
+const cloudUniforms = { uBelly: { value: new THREE.Color() } };
+
+/** The material color is that of the sunlit crown; the underside fades into `uBelly`. */
+const CLOUD_MATERIAL = new THREE.MeshStandardMaterial({ roughness: 1 });
+CLOUD_MATERIAL.onBeforeCompile = (shader) => {
+  Object.assign(shader.uniforms, cloudUniforms);
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying float vCrown;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrown = position.y + normal.y * 0.3;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying float vCrown;\nuniform vec3 uBelly;')
+    .replace(
+      '#include <color_fragment>',
+      '#include <color_fragment>\ndiffuseColor.rgb = mix(uBelly, diffuseColor.rgb, smoothstep(-0.4, 0.5, vCrown));',
+    )
+    .replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+      // Light seeps through the thin edges, which softens every outline.
+      totalEmissiveRadiance += diffuseColor.rgb * 0.3 * pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0);`,
+    );
+};
+
+const cloudMatrix = new THREE.Matrix4();
+
+function Clouds({ crown, belly, glow }: SkyPalette['cloud']) {
+  const banks = useRef<(THREE.InstancedMesh | null)[]>([]);
+
+  useLayoutEffect(() => {
+    CLOUD_MATERIAL.color.set(crown);
+    CLOUD_MATERIAL.emissive.set(glow);
+    cloudUniforms.uBelly.value.set(belly);
+  }, [crown, belly, glow]);
 
   useFrame(({ clock }) => {
-    group.current?.children.forEach((cloud, index) => {
-      const { range, y, scale, speed, start } = CLOUD_LANES[index];
-      const length = range[1] - range[0];
-      const travelled = (start * length + clock.elapsedTime * speed) % length;
-      cloud.position.x = range[0] + travelled;
-      cloud.position.y = y + Math.sin(clock.elapsedTime * 0.4 + index * 1.7) * 0.14;
-      // Shrink to nothing near the ends so the wrap-around is never seen.
-      const edge = Math.min(travelled, length - travelled);
-      cloud.scale.setScalar(scale * Math.max(0.001, THREE.MathUtils.smoothstep(edge, 0, CLOUD_FADE)));
+    const time = clock.elapsedTime;
+    CLOUD_BANKS.forEach(({ lanes }, bank) => {
+      const mesh = banks.current[bank];
+      if (!mesh) return;
+      lanes.forEach(({ range, y, z, scale, speed, start, phase }, index) => {
+        const length = range[1] - range[0];
+        const travelled = (start * length + time * speed) % length;
+        // Shrink to nothing near the ends so the wrap-around is never seen.
+        const edge = Math.min(travelled, length - travelled);
+        const size = scale * Math.max(0.001, THREE.MathUtils.smoothstep(edge, 0, CLOUD_FADE));
+        cloudMatrix
+          .makeScale(size, size, size)
+          .setPosition(range[0] + travelled, y + Math.sin(time * 0.4 + phase) * 0.14, z);
+        mesh.setMatrixAt(index, cloudMatrix);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
     });
   });
 
   return (
-    <group ref={group}>
-      {CLOUD_LANES.map(({ shape, range, y, z, scale }, index) => (
-        <mesh key={index} geometry={CLOUD_SHAPES[shape]} position={[range[0], y, z]} scale={scale} castShadow>
-          <meshStandardMaterial color={color} emissive={glow} roughness={1} />
-        </mesh>
+    <>
+      {CLOUD_BANKS.map(({ geometry, lanes }, bank) => (
+        <instancedMesh
+          key={bank}
+          ref={(mesh) => {
+            banks.current[bank] = mesh;
+          }}
+          args={[geometry, CLOUD_MATERIAL, lanes.length]}
+          castShadow
+          frustumCulled={false}
+        />
       ))}
-    </group>
+    </>
   );
 }
 
@@ -294,10 +510,15 @@ export function Atmosphere({ timeOfDay }: AtmosphereProps) {
         <mesh geometry={SKY_DOMES[timeOfDay]} renderOrder={-10} frustumCulled={false}>
           <meshBasicMaterial vertexColors side={THREE.BackSide} toneMapped={false} fog={false} depthWrite={false} />
         </mesh>
-        {timeOfDay === 'night' && (
-          // Drei draws stars at twice this distance, so radius + depth must stay below half the far plane.
-          <Stars radius={150} depth={60} count={3200} factor={12} saturation={0.35} fade speed={0.8} />
+        {timeOfDay === 'sunset' && (
+          <mesh
+            geometry={SETTING_SUN_GEOMETRY}
+            material={SETTING_SUN_MATERIAL}
+            renderOrder={-9}
+            frustumCulled={false}
+          />
         )}
+        {timeOfDay === 'night' && <Stars />}
       </group>
 
       <ambientLight color={palette.ambient[0]} intensity={palette.ambient[1]} />
@@ -307,8 +528,9 @@ export function Atmosphere({ timeOfDay }: AtmosphereProps) {
         intensity={palette.hemisphere[2]}
       />
       <Sun {...palette.sun} />
+      <directionalLight color={palette.rim.color} intensity={palette.rim.intensity} position={palette.rim.direction} />
 
-      <Clouds color={palette.cloud} glow={palette.cloudGlow} />
+      <Clouds {...palette.cloud} />
     </>
   );
 }
