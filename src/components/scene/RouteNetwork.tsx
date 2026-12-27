@@ -517,7 +517,7 @@ function PinAccent({ category, dimmed }: PinAccentProps) {
 }
 
 /** For example "KE787 ICN→NRT", or null while the flight number is unknown. */
-function formatFlight(flight: FlightMeta | undefined): string | null {
+export function formatFlight(flight: FlightMeta | undefined): string | null {
   if (!flight?.flightNumber) return null;
   const { flightNumber, departureCode, arrivalCode } = flight;
   return departureCode && arrivalCode
@@ -601,6 +601,29 @@ function StopLabel({ item, sequence, locale, detailed, raised }: StopLabelProps)
   );
 }
 
+/** Just above the head of the pin. */
+const CHIP_HEIGHT = PIN_FLOAT_HEIGHT + PIN_HEAD_HEIGHT + PIN_HEAD_RADIUS + 0.16;
+
+/** The number of a stop on its own, so the order of a day is clear without hovering. */
+function SequenceChip({ sequence, color }: { sequence: number; color: string }) {
+  return (
+    <Html
+      position={[0, CHIP_HEIGHT, 0]}
+      center
+      pointerEvents="none"
+      zIndexRange={[20, 0]}
+      style={{ pointerEvents: 'none', userSelect: 'none' }}
+    >
+      <span
+        className="pointer-events-none flex h-6 min-w-6 items-center justify-center rounded-full border-[2.5px] bg-white px-1 text-xs leading-none font-extrabold text-slate-950 tabular-nums shadow-md"
+        style={{ borderColor: color }}
+      >
+        {sequence}
+      </span>
+    </Html>
+  );
+}
+
 const SILHOUETTE_OPACITY = 0.55;
 
 interface StopPinProps {
@@ -613,6 +636,8 @@ interface StopPinProps {
   /** The tour is at this stop. */
   active: boolean;
   isTourActive: boolean;
+  /** Shows the number of the stop all the time. */
+  numbered: boolean;
   pickMode: boolean;
   onSelectItem: (id: string) => void;
 }
@@ -626,6 +651,7 @@ const StopPin = memo(function StopPin({
   selected,
   active,
   isTourActive,
+  numbered,
   pickMode,
   onSelectItem,
 }: StopPinProps) {
@@ -742,6 +768,8 @@ const StopPin = memo(function StopPin({
         />
       </group>
 
+      {/* Labels contain the number as well. */}
+      {numbered && !hovered && !focused && <SequenceChip sequence={sequence} color={color} />}
       {(hovered || focused) && (
         <StopLabel
           item={item}
@@ -759,6 +787,9 @@ const StopPin = memo(function StopPin({
 /* -------------------------------------------------------------------------- */
 /* Network                                                                     */
 /* -------------------------------------------------------------------------- */
+
+/** With more stops than this, numbers would clutter the view of the whole trip. */
+const MAX_NUMBERED_OVERVIEW_STOPS = 10;
 
 export interface RouteNetworkProps {
   items: ItineraryItem[];
@@ -807,6 +838,11 @@ export const RouteNetwork = memo(function RouteNetwork({
           selected={item.id === selectedItemId}
           active={index === activeTourIndex}
           isTourActive={activeTourIndex !== null}
+          numbered={
+            selectedDay === 'all'
+              ? items.length <= MAX_NUMBERED_OVERVIEW_STOPS
+              : item.day === selectedDay
+          }
           pickMode={pickMode}
           onSelectItem={onSelectItem}
         />

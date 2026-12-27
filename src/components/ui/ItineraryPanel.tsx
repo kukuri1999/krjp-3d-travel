@@ -39,6 +39,7 @@ import {
   toJPY,
   toKRW,
 } from '../../utils/storage';
+import { computeHaversineKm, formatDistance, getItemLatLng } from '../../utils/streetRouting';
 import { BudgetPanel, TemplateList } from './BudgetPanel';
 import type { BudgetPanelProps } from './BudgetPanel';
 import type { ItemKind } from './ItemModal';
@@ -62,12 +63,15 @@ export interface ItineraryPanelProps
   trip: TripData;
   selectedDay: DayNumber | 'all';
   selectedItemId: string | null;
+  mapMode: '3d' | 'detail';
   activeTab: PanelTab;
   onTabChange: (tab: PanelTab) => void;
   onSelectDay: (day: DayNumber | 'all') => void;
   onAddDay: () => void;
   onDeleteDay: (day: DayNumber) => void;
   onSelectItem: (item: ItineraryItem) => void;
+  /** Opens the detailed street map on a day, or on one stop of it. */
+  onInspectInDetailMap: (day: DayNumber | 'all', item?: ItineraryItem) => void;
   onAddItem: (defaultDay?: DayNumber, kind?: ItemKind) => void;
   onEditItem: (item: ItineraryItem) => void;
   onDeleteItem: (id: string) => void;
@@ -93,12 +97,16 @@ const EMPTY_TITLE: Record<Locale, string> = {
 };
 const MOVE_TO_DAY: Record<Locale, string> = { ko: '다른 일차로 이동', ja: '別の日へ移動' };
 
+const NEARBY_DETAIL: Record<Locale, string> = { ko: '주변 상세 지도', ja: '周辺の詳細地図' };
+
 const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500';
 const ICON_BUTTON_BASE = `grid size-9 shrink-0 place-items-center rounded-xl text-slate-500 transition-colors disabled:pointer-events-none disabled:opacity-30 ${FOCUS_RING}`;
 const ICON_BUTTON = `${ICON_BUTTON_BASE} hover:bg-slate-200/70 hover:text-slate-900`;
 
 const MAP_LINK = `shrink-0 rounded-md px-1.5 py-1 text-xs font-semibold whitespace-nowrap transition-colors hover:bg-sky-50 hover:text-sky-700 ${FOCUS_RING}`;
+
+const DETAIL_BUTTON = `flex h-8 shrink-0 items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 text-xs font-bold whitespace-nowrap text-sky-800 transition-colors hover:border-sky-400 hover:bg-sky-100 ${FOCUS_RING}`;
 
 /** e.g. "KE787 · ICN → NRT · T2", or an empty string without any details. */
 export function formatFlight(meta: FlightMeta): string {
@@ -362,8 +370,16 @@ function TripMetaForm({
 // ---------------------------------------------------------------------------
 
 function Timeline(props: ItineraryPanelProps) {
-  const { trip, selectedDay, selectedItemId, onSelectDay, onAddDay, onAddItem, onSelectTemplate } =
-    props;
+  const {
+    trip,
+    selectedDay,
+    selectedItemId,
+    onSelectDay,
+    onInspectInDetailMap,
+    onAddDay,
+    onAddItem,
+    onSelectTemplate,
+  } = props;
   const { locale, t } = useLocale();
   const tabsRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -371,9 +387,8 @@ function Timeline(props: ItineraryPanelProps) {
   const days = Array.from({ length: trip.dayCount }, (_, index) => index + 1);
   const showAll = selectedDay === 'all';
   const isTripEmpty = trip.items.length === 0;
-  const visibleItems = sortItemsByDayAndOrder(trip.items).filter(
-    (item) => showAll || item.day === selectedDay,
-  );
+  const allItems = sortItemsByDayAndOrder(trip.items);
+  const visibleItems = allItems.filter((item) => showAll || item.day === selectedDay);
   const subtotal = visibleItems.reduce(
     (sum, item) => sum + toKRW(item.cost, item.currency, trip.exchangeRate),
     0,
@@ -459,11 +474,20 @@ function Timeline(props: ItineraryPanelProps) {
             trip={trip}
             onUpdateTripMeta={props.onUpdateTripMeta}
             onDeleteDay={props.onDeleteDay}
+            onInspectInDetailMap={onInspectInDetailMap}
           />
         ) : (
-          <p className="mt-1 flex h-9 items-center text-sm font-semibold text-slate-800">
-            {t('day.allSummary', { days: trip.dayCount })}
-          </p>
+          <div className="mt-1 flex h-9 items-center justify-between gap-2">
+            <p className="truncate text-sm font-semibold text-slate-800">
+              {t('day.allSummary', { days: trip.dayCount })}
+            </p>
+            {!isTripEmpty && (
+              <DetailMapButton
+                name={t('day.allLabel')}
+                onClick={() => onInspectInDetailMap('all')}
+              />
+            )}
+          </div>
         )}
       </div>
 
@@ -508,6 +532,12 @@ function Timeline(props: ItineraryPanelProps) {
                     {t('day.short', { day })}
                     {theme && <span className="font-medium text-slate-600"> · {theme}</span>}
                   </h2>
+                  {dayItems.length > 0 && (
+                    <DetailMapButton
+                      name={t('day.short', { day })}
+                      onClick={() => onInspectInDetailMap(day)}
+                    />
+                  )}
                   <button
                     type="button"
                     onClick={() => onAddItem(day)}
@@ -535,7 +565,8 @@ function Timeline(props: ItineraryPanelProps) {
                       <StopCard
                         {...props}
                         item={item}
-                        sequence={index + 1}
+                        // Counts through the whole trip, like the pins on both maps.
+                        sequence={allItems.indexOf(item) + 1}
                         isSelected={item.id === selectedItemId}
                         isFirst={dayIndex === 0}
                         isLast={dayIndex === dayItems.length - 1}
@@ -556,13 +587,32 @@ function getDayName(day: DayNumber, { dayThemes }: TripData, t: TranslateFn): st
   return [t('day.short', { day }), dayThemes?.[day]].filter(Boolean).join(' · ');
 }
 
+function DetailMapButton({ name, onClick }: { name: string; onClick: () => void }) {
+  const { t } = useLocale();
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={`${name} · ${t('view.switchToDetail')}`}
+      title={t('view.switchToDetail')}
+      className={DETAIL_BUTTON}
+    >
+      <span aria-hidden>🗺️</span> {t('panel.inspectDayDetail')}
+    </button>
+  );
+}
+
 /** Name of the selected day, with its theme editor and the two-press delete button. */
 function DayCaption({
   day,
   trip,
   onUpdateTripMeta,
   onDeleteDay,
-}: { day: DayNumber } & Pick<ItineraryPanelProps, 'trip' | 'onUpdateTripMeta' | 'onDeleteDay'>) {
+  onInspectInDetailMap,
+}: { day: DayNumber } & Pick<
+  ItineraryPanelProps,
+  'trip' | 'onUpdateTripMeta' | 'onDeleteDay' | 'onInspectInDetailMap'
+>) {
   const { t } = useLocale();
   const [draft, setDraft] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -624,6 +674,13 @@ function DayCaption({
         >
           <Pencil className="size-3.5" aria-hidden />
         </button>
+        <span className="flex-1" />
+        {dayItemCount > 0 && (
+          <DetailMapButton
+            name={t('day.short', { day })}
+            onClick={() => onInspectInDetailMap(day)}
+          />
+        )}
         {trip.dayCount > 1 && (
           // One element for both states, so focus survives the first press and blur cancels.
           <button
@@ -635,15 +692,16 @@ function DayCaption({
             }}
             onBlur={() => setConfirming(false)}
             onMouseLeave={() => setConfirming(false)}
-            title={confirming ? t('item.deleteConfirmHint') : undefined}
-            className={`ml-auto flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold whitespace-nowrap transition-colors ${FOCUS_RING} ${
+            aria-label={confirming ? undefined : t('day.deleteLabel', { day })}
+            title={confirming ? t('item.deleteConfirmHint') : t('day.deleteLabel', { day })}
+            className={`flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold whitespace-nowrap transition-colors ${FOCUS_RING} ${
               confirming
                 ? 'bg-rose-600 text-white'
                 : 'text-slate-500 hover:bg-rose-50 hover:text-rose-700'
             }`}
           >
             <Trash2 className="size-3.5" aria-hidden />
-            {confirming ? t('item.deleteConfirm') : t('day.deleteLabel', { day })}
+            {confirming && t('item.deleteConfirm')}
           </button>
         )}
       </div>
@@ -721,6 +779,10 @@ function RouteConnector({ from, to }: { from: ItineraryItem; to: ItineraryItem }
   const { locale, t } = useLocale();
   const { emoji } = TRANSPORT_META[to.transport];
   const label = localizedLabel(TRANSPORT_META[to.transport], locale);
+  const distance = formatDistance(
+    computeHaversineKm(getItemLatLng(from), getItemLatLng(to)),
+    locale,
+  );
   return (
     <div className="ml-6 flex min-h-10 items-center gap-2">
       <span className="self-stretch border-l-2 border-dotted border-slate-300" />
@@ -729,6 +791,7 @@ function RouteConnector({ from, to }: { from: ItineraryItem; to: ItineraryItem }
         className="my-1.5 min-w-0 rounded-xl bg-slate-200/60 px-2.5 py-1 text-xs leading-snug font-medium break-keep text-slate-700"
       >
         <span aria-hidden>{emoji}</span> {to.routeSummary || label}
+        <span className="font-bold whitespace-nowrap text-slate-900 tabular-nums"> · {distance}</span>
       </span>
       <a
         href={buildGoogleMapsDirectionsUrl(from, to, to.transport, locale)}
@@ -756,7 +819,9 @@ interface StopCardProps
   extends Pick<
     ItineraryPanelProps,
     | 'trip'
+    | 'mapMode'
     | 'onSelectItem'
+    | 'onInspectInDetailMap'
     | 'onEditItem'
     | 'onDeleteItem'
     | 'onMoveItem'
@@ -772,12 +837,14 @@ interface StopCardProps
 
 function StopCard({
   trip,
+  mapMode,
   item,
   sequence,
   isSelected,
   isFirst,
   isLast,
   onSelectItem,
+  onInspectInDetailMap,
   onEditItem,
   onDeleteItem,
   onMoveItem,
@@ -914,6 +981,19 @@ function StopCard({
             {item.memo}
           </p>
         </div>
+      )}
+
+      {isSelected && mapMode === '3d' && (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onInspectInDetailMap(item.day, item);
+          }}
+          className={`mt-2 ${DETAIL_BUTTON}`}
+        >
+          <span aria-hidden>🗺️</span> {NEARBY_DETAIL[locale]}
+        </button>
       )}
 
       <div className="mt-1.5 -mb-1 flex min-h-9 items-center justify-between gap-2">

@@ -314,9 +314,39 @@ const KO = {
   'search.attribution': '검색 데이터 © OpenStreetMap 기여자',
 
   // Picking on the 3D map
-  'pick.button': '3D 지도에서 직접 위치 찍기',
+  'pick.button': '지도에서 직접 위치 찍기',
   'pick.banner': '📍 3D 지도 위 원하는 위치를 클릭하세요 (한국 또는 일본)',
   'pick.cancel': '취소',
+
+  // Switching between the 3D diorama and the detailed street map
+  'view.mode3d': '3D 디오라마',
+  'view.modeDetail': '상세 지도',
+  'view.switchToDetail': '상세 지도로 보기',
+  'view.switchTo3d': '3D 지도로 보기',
+  'view.fitDay': '이 일차 전체 맞춤',
+  'view.fitAll': '전체 동선 맞춤',
+  'panel.inspectDayDetail': '상세 지도',
+
+  // Detailed street map
+  'detailMap.layerVoyager': '여행 지도',
+  'detailMap.layerOsm': '상세 도로',
+  'detailMap.layerSatellite': '위성',
+  'detailMap.pickBanner': '상세 지도에서 정확한 건물·도로 위치를 클릭하세요 (확대/이동 가능)',
+  'detailMap.emptyHint':
+    '일정을 추가하거나 지역 템플릿을 선택하면 실제 도로·역·이동 방향이 표시됩니다.',
+  'detailMap.editStop': '일정 수정',
+  'detailMap.directions': '구글 지도 길찾기',
+  'detailMap.fromPrev': '이전 출발지',
+  'detailMap.toNext': '다음 목적지',
+  'detailMap.finalStop': '마지막 일정',
+  'detailMap.firstStop': '첫 번째 일정',
+
+  // Step-by-step navigator
+  'stepNav.prev': '이전',
+  'stepNav.next': '다음',
+  'stepNav.stepCount': '{current} / {total}번째',
+  'stepNav.viewDetail': '상세 동선',
+  'stepNav.legInfo': '{transport} · {distance}',
 
   // Form validation
   'validation.title': '무엇을 할지 제목을 적어 주세요.',
@@ -810,9 +840,40 @@ const JA: Record<TranslationKey, string> = {
   'search.attribution': '検索データ © OpenStreetMap contributors',
 
   // Picking on the 3D map
-  'pick.button': '3Dマップで位置を直接指定',
+  'pick.button': '地図で位置を直接指定',
   'pick.banner': '📍 3Dマップで好きな場所をクリックしてください（韓国または日本）',
   'pick.cancel': 'キャンセル',
+
+  // Switching between the 3D diorama and the detailed street map
+  'view.mode3d': '3Dジオラマ',
+  'view.modeDetail': '詳細地図',
+  'view.switchToDetail': '詳細地図で見る',
+  'view.switchTo3d': '3D地図で見る',
+  'view.fitDay': 'この日を全体表示',
+  'view.fitAll': '全ルートを表示',
+  'panel.inspectDayDetail': '詳細地図',
+
+  // Detailed street map
+  'detailMap.layerVoyager': '旅行マップ',
+  'detailMap.layerOsm': '詳細道路',
+  'detailMap.layerSatellite': '衛星',
+  'detailMap.pickBanner':
+    '詳細地図で正確な建物・道路の位置をクリックしてください（拡大・移動可）',
+  'detailMap.emptyHint':
+    '予定を追加するかテンプレートを選ぶと、実際の道路・駅・移動方向が表示されます。',
+  'detailMap.editStop': '予定を編集',
+  'detailMap.directions': 'Googleマップ経路',
+  'detailMap.fromPrev': '前の出発地',
+  'detailMap.toNext': '次の目的地',
+  'detailMap.finalStop': '最終スポット',
+  'detailMap.firstStop': '最初のスポット',
+
+  // Step-by-step navigator
+  'stepNav.prev': '前へ',
+  'stepNav.next': '次へ',
+  'stepNav.stepCount': '{current} / {total}番目',
+  'stepNav.viewDetail': '詳細ルート',
+  'stepNav.legInfo': '{transport} · {distance}',
 
   // Form validation
   'validation.title': '予定のタイトルを入力してください。',

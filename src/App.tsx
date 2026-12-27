@@ -1,5 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { addAfterEffect } from '@react-three/fiber';
+import { flushSync } from 'react-dom';
+import { _roots, addAfterEffect } from '@react-three/fiber';
+import { DetailedStreetMap } from './components/map/DetailedStreetMap';
 import { KyushuScene } from './components/scene/KyushuScene';
 import { TemplateDialog } from './components/ui/BudgetPanel';
 import { departureTitle, ItemModal } from './components/ui/ItemModal';
@@ -8,6 +10,7 @@ import { ItineraryPanel } from './components/ui/ItineraryPanel';
 import type { ItineraryPanelProps } from './components/ui/ItineraryPanel';
 import { SceneToolbar } from './components/ui/SceneToolbar';
 import { IncomingShareModal, ShareModal } from './components/ui/ShareModal';
+import { StepNavigator } from './components/ui/StepNavigator';
 import { ToastStack } from './components/ui/ToastStack';
 import { TourControls } from './components/ui/TourControls';
 import { createTripFromTemplate, TEMPLATE_PLACES, TRIP_TEMPLATES } from './data/defaultTrip';
@@ -41,10 +44,17 @@ import {
 } from './utils/storage';
 
 type Vec3 = [number, number, number];
+type MapMode = '3d' | 'detail';
 
 interface CameraFocus {
   preset: CameraFocusPreset | null;
   coords: Vec3 | null;
+  nonce: number;
+}
+
+/** Stops the 3D camera should fit into view together. */
+interface FocusBounds {
+  coords: Vec3[];
   nonce: number;
 }
 
@@ -256,6 +266,13 @@ export default function App() {
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('day');
   const [panelOpen, setPanelOpen] = useState(true);
   const [focus, setFocus] = useState<CameraFocus>({ preset: 'all', coords: null, nonce: 0 });
+  const [focusBounds, setFocusBounds] = useState<FocusBounds | null>(null);
+  const boundsNonceRef = useRef(0);
+  const [mapMode, setMapMode] = useState<MapMode>('3d');
+  /** Bumped to send the detailed map to the selected stop, or to all stops of the selected day. */
+  const [focusItemNonce, setFocusItemNonce] = useState(0);
+  const [fitDayNonce, setFitDayNonce] = useState(0);
+  const sceneRef = useRef<HTMLDivElement>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [showLabels, setShowLabels] = useState(readShowLabels);
@@ -277,6 +294,9 @@ export default function App() {
   const { toasts, showToast, dismissToast } = useToasts();
 
   const { items } = trip;
+  const getStopsOf = (day: DayNumber | 'all') =>
+    day === 'all' ? items : items.filter((item) => item.day === day);
+  const visibleItems = getStopsOf(selectedDay);
   const lastStop = Math.max(0, items.length - 1);
   const pickMode = editor?.picking ?? false;
   const panelVisible = panelOpen && !pickMode;
@@ -314,11 +334,40 @@ export default function App() {
   // Camera
   // ---------------------------------------------------------------------------
 
-  const focusPreset = (preset: CameraFocusPreset) =>
-    setFocus(({ nonce }) => ({ preset, coords: null, nonce: nonce + 1 }));
+  /*
+   * Both maps are always sent to the same place. The 3D scene stands still while it is hidden and
+   * catches up with the last request once it is shown again.
+   */
 
-  const focusItem = (item: ItineraryItem) =>
-    setFocus(({ nonce }) => ({ preset: null, coords: item.coords, nonce: nonce + 1 }));
+  const focusPreset = (preset: CameraFocusPreset) => {
+    setFocusBounds(null);
+    setFocus(({ nonce }) => ({ preset, coords: null, nonce: nonce + 1 }));
+  };
+
+  const focusCoords = (coords: Vec3) => {
+    setFocusBounds(null);
+    setFocus(({ nonce }) => ({ preset: null, coords, nonce: nonce + 1 }));
+  };
+
+  /** Expects the item to be selected, as the detailed map goes to the selected stop. */
+  const focusItem = (item: ItineraryItem) => {
+    focusCoords(item.coords);
+    setFocusItemNonce((nonce) => nonce + 1);
+  };
+
+  /** Fits all stops of a day, or of the whole trip, into view. */
+  const fitDay = (day: DayNumber | 'all') => {
+    setFitDayNonce((nonce) => nonce + 1);
+    const stops = getStopsOf(day);
+    if (stops.length === 1) {
+      focusCoords(stops[0].coords);
+    } else if (stops.length > 1) {
+      // Clears an earlier target, which would otherwise compete with the bounds.
+      setFocus((current) => ({ ...current, preset: null, coords: null }));
+      boundsNonceRef.current += 1;
+      setFocusBounds({ coords: stops.map(({ coords }) => coords), nonce: boundsNonceRef.current });
+    }
+  };
 
   /**
    * The canvas sets itself up after the app, and its camera skips whatever was requested before
@@ -334,6 +383,16 @@ export default function App() {
     return unsubscribe;
   }, []);
 
+  /**
+   * Stops rendering the hidden 3D scene, so that it does not slow the detailed map down. The canvas
+   * starts again by itself as soon as it has a size.
+   */
+  useEffect(() => {
+    if (mapMode !== 'detail') return;
+    const canvas = sceneRef.current?.querySelector('canvas');
+    if (canvas) _roots.get(canvas)?.store.getState().setFrameloop('never');
+  }, [mapMode]);
+
   /** The camera ignores focus requests while it is following the vehicle. */
   const releaseFollow = () => {
     if (isTourPlaying) setFollowCamera(false);
@@ -341,6 +400,10 @@ export default function App() {
 
   const handleFocusPreset = (preset: CameraFocusPreset) => {
     releaseFollow();
+    // The detailed map only sees changes, so asking for the same region again needs one in between.
+    if (mapMode === 'detail' && focus.preset === preset) {
+      flushSync(() => setFocus((current) => ({ ...current, preset: null })));
+    }
     focusPreset(preset);
   };
 
@@ -383,6 +446,38 @@ export default function App() {
   const selectItemById = (id: string) => {
     const item = items.find((candidate) => candidate.id === id);
     if (item) selectItem(item);
+  };
+
+  const handleSelectDay = (day: DayNumber | 'all') => {
+    setSelectedDay(day);
+    if (!getStopsOf(day).some(({ id }) => id === selectedItemId)) setSelectedItemId(null);
+    releaseFollow();
+    fitDay(day);
+  };
+
+  const handleFitCurrentView = () => {
+    releaseFollow();
+    fitDay(selectedDay);
+  };
+
+  /** Switches maps without losing the stop or day being looked at. */
+  const changeMapMode = (mode: MapMode) => {
+    if (mode === mapMode) return;
+    setMapMode(mode);
+    const selected = visibleItems.find(({ id }) => id === selectedItemId);
+    if (selected) focusItem(selected);
+    else if (selectedDay !== 'all' || mode === 'detail') fitDay(selectedDay);
+  };
+
+  const handleInspectInDetailMap = (day: DayNumber | 'all', item?: ItineraryItem) => {
+    setMapMode('detail');
+    setSelectedDay(day);
+    setSelectedItemId(item?.id ?? null);
+    releaseFollow();
+    if (item) focusItem(item);
+    else fitDay(day);
+    // On narrow screens the panel would cover the map that was just asked for.
+    if (!canDockPanel) setPanelOpen(false);
   };
 
   // ---------------------------------------------------------------------------
@@ -690,6 +785,8 @@ export default function App() {
     setTrip(nextTrip);
     setSelectedDay('all');
     stopTour();
+    // The detailed map fits the new stops themselves rather than the region they are in.
+    setFitDayNonce((nonce) => nonce + 1);
   };
 
   const applyImport = useLatestCallback((text: string) => {
@@ -782,7 +879,9 @@ export default function App() {
   };
 
   const panelHandlers = {
+    onSelectDay: useLatestCallback(handleSelectDay),
     onSelectItem: useLatestCallback(selectItem),
+    onInspectInDetailMap: useLatestCallback(handleInspectInDetailMap),
     onAddDay: useLatestCallback(handleAddDay),
     onDeleteDay: useLatestCallback(handleDeleteDay),
     onAddItem: useLatestCallback(handleAddItem),
@@ -839,27 +938,52 @@ export default function App() {
 
   return (
     <div className="relative h-full w-full overflow-hidden">
-      <main aria-label={t('app.mapLabel')} className="fixed inset-0">
-        <KyushuScene
-          locale={locale}
-          items={items}
-          selectedDay={selectedDay}
-          selectedItemId={selectedItemId}
-          timeOfDay={timeOfDay}
-          showLabels={showLabels}
-          pickMode={pickMode}
-          focusPreset={focus.preset}
-          focusCoords={focus.coords}
-          focusNonce={focus.nonce}
-          isTourActive={isTourActive}
-          isTourPlaying={isTourPlaying}
-          tourProgress={tourProgress}
-          followCamera={followCamera}
-          insetLeft={panelVisible && canDockPanel ? PANEL_INSET : 0}
-          onSelectItem={selectItemById}
-          onPickLocation={handlePickLocation}
-          onUserCameraInteract={handleUserCameraInteract}
-        />
+      <main
+        aria-label={t(mapMode === '3d' ? 'app.mapLabel' : 'view.modeDetail')}
+        className="fixed inset-0"
+      >
+        {/* Hidden rather than unmounted, so switching back is instant and keeps the camera. */}
+        <div ref={sceneRef} className={mapMode === '3d' ? 'h-full w-full' : 'hidden'}>
+          <KyushuScene
+            locale={locale}
+            items={items}
+            selectedDay={selectedDay}
+            selectedItemId={selectedItemId}
+            timeOfDay={timeOfDay}
+            showLabels={showLabels}
+            pickMode={pickMode}
+            focusPreset={focus.preset}
+            focusCoords={focus.coords}
+            focusNonce={focus.nonce}
+            focusBounds={focusBounds}
+            isTourActive={isTourActive}
+            isTourPlaying={isTourPlaying}
+            tourProgress={tourProgress}
+            followCamera={followCamera}
+            insetLeft={panelVisible && canDockPanel ? PANEL_INSET : 0}
+            onSelectItem={selectItemById}
+            onPickLocation={handlePickLocation}
+            onUserCameraInteract={handleUserCameraInteract}
+          />
+        </div>
+        {mapMode === 'detail' && (
+          <DetailedStreetMap
+            items={items}
+            selectedDay={selectedDay}
+            selectedItemId={selectedItemId}
+            locale={locale}
+            pickMode={pickMode}
+            insetLeft={panelVisible && canDockPanel ? PANEL_INSET : 0}
+            focusPreset={focus.preset}
+            focusItemNonce={focusItemNonce}
+            fitDayNonce={fitDayNonce}
+            isTourActive={isTourActive}
+            tourProgress={tourProgress}
+            onSelectItem={selectItemById}
+            onEditItem={panelHandlers.onEditItem}
+            onPickLocation={handlePickLocation}
+          />
+        )}
       </main>
 
       {/* Hidden rather than unmounted, so its scroll position and open forms survive. */}
@@ -875,30 +999,43 @@ export default function App() {
             trip={trip}
             selectedDay={selectedDay}
             selectedItemId={selectedItemId}
+            mapMode={mapMode}
             activeTab={activeTab}
             onTabChange={setActiveTab}
-            onSelectDay={setSelectedDay}
           />
         </div>
       </div>
 
       {!pickMode && (
         <div className={`${mapArea} ${besidePanel} inset-y-0 z-20`}>
-          <TourControls
-            items={items}
-            dayThemes={trip.dayThemes}
-            isPlaying={isTourPlaying}
-            tourProgress={tourProgress}
-            speed={tourSpeed}
-            followCamera={followCamera}
-            onTogglePlay={toggleTour}
-            onStepPrev={stepPrev}
-            onStepNext={stepNext}
-            onScrub={scrubTour}
-            onChangeSpeed={setTourSpeed}
-            onToggleFollowCamera={() => (followCamera ? setFollowCamera(false) : enableFollow())}
-            onStopTour={stopTour}
-          />
+          {isTourActive ? (
+            <TourControls
+              items={items}
+              dayThemes={trip.dayThemes}
+              isPlaying={isTourPlaying}
+              tourProgress={tourProgress}
+              speed={tourSpeed}
+              followCamera={followCamera}
+              onTogglePlay={toggleTour}
+              onStepPrev={stepPrev}
+              onStepNext={stepNext}
+              onScrub={scrubTour}
+              onChangeSpeed={setTourSpeed}
+              onToggleFollowCamera={() => (followCamera ? setFollowCamera(false) : enableFollow())}
+              onStopTour={stopTour}
+            />
+          ) : (
+            <StepNavigator
+              visibleItems={visibleItems}
+              allItems={items}
+              selectedItemId={selectedItemId}
+              mapMode={mapMode}
+              selectedDay={selectedDay}
+              onSelectItem={selectItem}
+              onToggleMapMode={() => changeMapMode(mapMode === '3d' ? 'detail' : '3d')}
+              onFitCurrentView={handleFitCurrentView}
+            />
+          )}
         </div>
       )}
 
@@ -906,6 +1043,7 @@ export default function App() {
         <div className="flex flex-col items-center gap-2 p-3">
           <div className={`w-full ${besidePanel}`}>
             <SceneToolbar
+              mapMode={mapMode}
               activePreset={focus.preset}
               timeOfDay={timeOfDay}
               showLabels={showLabels}
@@ -913,6 +1051,7 @@ export default function App() {
               isTourPlaying={isTourPlaying}
               isPanelOpen={panelOpen}
               isPicking={pickMode}
+              onChangeMapMode={changeMapMode}
               onFocusPreset={handleFocusPreset}
               onChangeTimeOfDay={setTimeOfDay}
               onToggleLabels={() => setShowLabels(!showLabels)}
@@ -934,7 +1073,7 @@ export default function App() {
               className="animate-drop-in pointer-events-auto flex max-w-full items-center gap-3 rounded-2xl bg-rose-600 py-2 pr-2 pl-4 text-white shadow-2xl"
             >
               <p className="text-sm font-bold break-keep sm:text-base">
-                {t('pick.banner')}
+                {t(mapMode === 'detail' ? 'detailMap.pickBanner' : 'pick.banner')}
               </p>
               <button
                 type="button"

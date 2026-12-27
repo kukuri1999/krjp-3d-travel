@@ -12,6 +12,8 @@ export interface CameraRigProps {
   focusCoords: [number, number, number] | null;
   /** Bump to start a glide to the current focus. */
   focusNonce: number;
+  /** Stops to fit into view together. Bump the nonce to start a glide. */
+  focusBounds?: { coords: [number, number, number][]; nonce: number } | null;
   followVehicle: boolean;
   /** Pixels covered by UI on the left; the view is centred on the rest. */
   insetLeft: number;
@@ -83,6 +85,51 @@ function getPresetPosition(preset: CameraFocusPreset, aspect: number): THREE.Vec
   return offset.setLength(Math.min(distance, MAX_DISTANCE)).add(target);
 }
 
+/** Closest view of a group of stops, so that neighbouring places keep some streets around them. */
+const MIN_BOUNDS_DISTANCE = 1.5;
+/** Shares of the uncovered view that a group of stops may fill, clear of the toolbars and labels. */
+const BOUNDS_FILL_X = 0.78;
+const BOUNDS_FILL_Y = 0.52;
+/** Views tilt like those of single stops within a city, and look down steeply on whole countries. */
+const CITY_VIEW_DIRECTION = new THREE.Vector3(0.05, 1, 1.05).normalize();
+const COUNTRY_VIEW_DIRECTION = new THREE.Vector3(0, 2.1, 1).normalize();
+/** Distances between the outermost stops, in scene units, over which one blends into the other. */
+const CITY_SPAN = 1.5;
+const COUNTRY_SPAN = 30;
+
+/** The closest view from the south that shows all stops. `aspect` is that of the uncovered area. */
+function getBoundsView(
+  coords: [number, number, number][],
+  fov: number,
+  aspect: number,
+): { position: THREE.Vector3; target: THREE.Vector3 } {
+  const stops = coords.map((point) => new THREE.Vector3(...point));
+  const box = new THREE.Box3().setFromPoints(stops);
+  const target = box.getCenter(new THREE.Vector3());
+  const span = box.min.distanceTo(box.max);
+
+  const direction = CITY_VIEW_DIRECTION.clone()
+    .lerp(COUNTRY_VIEW_DIRECTION, THREE.MathUtils.smoothstep(span, CITY_SPAN, COUNTRY_SPAN))
+    .normalize();
+  const right = new THREE.Vector3(0, 1, 0).cross(direction).normalize();
+  const up = direction.clone().cross(right);
+
+  const slopeY = Math.tan(THREE.MathUtils.degToRad(fov / 2));
+  const slopeX = slopeY * aspect;
+  const distance = stops.reduce((farthest, stop) => {
+    const offset = stop.clone().sub(target);
+    const spread = Math.max(
+      Math.abs(offset.dot(right)) / (slopeX * BOUNDS_FILL_X),
+      Math.abs(offset.dot(up)) / (slopeY * BOUNDS_FILL_Y),
+    );
+    // Stops on the near side need the camera to stand back further.
+    return Math.max(farthest, spread + offset.dot(direction));
+  }, MIN_BOUNDS_DISTANCE);
+
+  const position = direction.multiplyScalar(Math.min(distance, MAX_DISTANCE)).add(target);
+  return { position, target };
+}
+
 /** Shifts the picture so the camera's target sits in the middle of the uncovered area. */
 function applyInset(
   camera: THREE.PerspectiveCamera,
@@ -105,6 +152,7 @@ export function CameraRig({
   focusPreset,
   focusCoords,
   focusNonce,
+  focusBounds = null,
   followVehicle,
   insetLeft,
   isTourPlaying,
@@ -117,6 +165,7 @@ export function CameraRig({
   const controlsRef = useRef<ElementRef<typeof OrbitControls>>(null);
   const glide = useRef<Glide | null>(null);
   const handledNonce = useRef(focusNonce);
+  const handledBoundsNonce = useRef(focusBounds?.nonce ?? null);
   /** The user took over during the tour; stay hands-off until following is requested again. */
   const followSuspended = useRef(false);
   /** Where the followed vehicle was in the last frame, or null when not following. */
@@ -143,13 +192,32 @@ export function CameraRig({
     followSuspended.current = false;
   }, [followVehicle, isTourPlaying]);
 
+  const glideTo = useCallback(
+    (toPosition: THREE.Vector3, toTarget: THREE.Vector3) => {
+      const controls = controlsRef.current;
+      if (!controls) return;
+      const distance = Math.max(
+        camera.position.distanceTo(toPosition),
+        controls.target.distanceTo(toTarget),
+      );
+      const cruiseHeight = controls.target.distanceTo(toTarget) * GLIDE_LIFT;
+      glide.current = {
+        fromPosition: camera.position.clone(),
+        fromTarget: controls.target.clone(),
+        toPosition,
+        toTarget,
+        lift: Math.max(0, cruiseHeight - Math.max(camera.position.y, toPosition.y)),
+        elapsed: 0,
+        duration: THREE.MathUtils.clamp(0.9 + distance * 0.03, 0.9, 2.6),
+      };
+    },
+    [camera],
+  );
+
   // Only the nonce triggers a glide, so the same focus can be requested repeatedly.
   useEffect(() => {
     if (handledNonce.current === focusNonce) return;
     handledNonce.current = focusNonce;
-
-    const controls = controlsRef.current;
-    if (!controls) return;
 
     const toPosition = new THREE.Vector3();
     const toTarget = new THREE.Vector3();
@@ -164,21 +232,16 @@ export function CameraRig({
       return;
     }
 
-    const distance = Math.max(
-      camera.position.distanceTo(toPosition),
-      controls.target.distanceTo(toTarget),
-    );
-    const cruiseHeight = controls.target.distanceTo(toTarget) * GLIDE_LIFT;
-    glide.current = {
-      fromPosition: camera.position.clone(),
-      fromTarget: controls.target.clone(),
-      toPosition,
-      toTarget,
-      lift: Math.max(0, cruiseHeight - Math.max(camera.position.y, toPosition.y)),
-      elapsed: 0,
-      duration: THREE.MathUtils.clamp(0.9 + distance * 0.03, 0.9, 2.6),
-    };
-  }, [focusNonce, focusCoords, focusPreset, camera, visibleAspect]);
+    glideTo(toPosition, toTarget);
+  }, [focusNonce, focusCoords, focusPreset, glideTo, visibleAspect]);
+
+  useEffect(() => {
+    if (!focusBounds || handledBoundsNonce.current === focusBounds.nonce) return;
+    handledBoundsNonce.current = focusBounds.nonce;
+    if (focusBounds.coords.length === 0) return;
+    const { position, target } = getBoundsView(focusBounds.coords, camera.fov, visibleAspect);
+    glideTo(position, target);
+  }, [focusBounds, camera, glideTo, visibleAspect]);
 
   useFrame((_, rawDelta) => {
     const controls = controlsRef.current;

@@ -5,6 +5,7 @@ import { localizedLabel, useLocale } from '../../i18n/LocaleContext';
 import type { CameraFocusPreset, Locale, TimeOfDay } from '../../types/trip';
 
 export interface SceneToolbarProps {
+  mapMode: '3d' | 'detail';
   /** The region the camera was last sent to, or null once it has moved elsewhere. */
   activePreset: CameraFocusPreset | null;
   timeOfDay: TimeOfDay;
@@ -15,6 +16,7 @@ export interface SceneToolbarProps {
   isPanelOpen: boolean;
   /** Leaves only the controls that change the view while a spot is being picked. */
   isPicking: boolean;
+  onChangeMapMode: (mode: '3d' | 'detail') => void;
   onFocusPreset: (preset: CameraFocusPreset) => void;
   onChangeTimeOfDay: (timeOfDay: TimeOfDay) => void;
   onToggleLabels: () => void;
@@ -25,6 +27,11 @@ export interface SceneToolbarProps {
 }
 
 const LOCALES: Locale[] = ['ko', 'ja'];
+
+const MAP_MODES = [
+  { key: '3d', emoji: '🌏', label: 'view.mode3d', short: { ko: '3D', ja: '3D' } },
+  { key: 'detail', emoji: '🗺️', label: 'view.modeDetail', short: { ko: '상세', ja: '詳細' } },
+] as const;
 
 /** Short names for the pills. The menu next to them has the full names of all presets. */
 const QUICK_REGIONS: { preset: CameraFocusPreset; label: Record<Locale, string> }[] = [
@@ -66,6 +73,7 @@ const GLASS_BUTTON = `${ROUND_BUTTON} text-slate-800 hover:bg-white ${GLASS}`;
 const LABELS_ON = `${ROUND_BUTTON} border border-emerald-300 bg-emerald-100/90 text-emerald-900 shadow-lg backdrop-blur-xl hover:bg-emerald-100`;
 
 export function SceneToolbar({
+  mapMode,
   activePreset,
   timeOfDay,
   showLabels,
@@ -73,6 +81,7 @@ export function SceneToolbar({
   isTourPlaying,
   isPanelOpen,
   isPicking,
+  onChangeMapMode,
   onFocusPreset,
   onChangeTimeOfDay,
   onToggleLabels,
@@ -87,6 +96,8 @@ export function SceneToolbar({
     : isTourActive
       ? [t('toolbar.tourResume'), t('toolbar.tourResumeShort')]
       : [t('toolbar.tourStart'), t('toolbar.tourStartShort')];
+  /** The 3D controls leave less room for the names of the buttons after them. */
+  const actionLabel = mapMode === '3d' ? 'hidden @min-[74rem]:inline' : 'hidden @4xl:inline';
 
   return (
     // Above the toasts that follow it, so that they never cover the open region menu.
@@ -103,6 +114,29 @@ export function SceneToolbar({
           <span className="hidden @md:inline">{t('toolbar.openPanelShort')}</span>
         </button>
       )}
+
+      <div
+        role="group"
+        aria-label={`${t('view.mode3d')} / ${t('view.modeDetail')}`}
+        className={`flex gap-0.5 rounded-full p-1 ${GLASS}`}
+      >
+        {MAP_MODES.map(({ key, emoji, label, short }) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={mapMode === key}
+            aria-label={t(label)}
+            onClick={() => onChangeMapMode(key)}
+            className={`${PILL} font-bold ${
+              mapMode === key ? 'bg-sky-700 text-white shadow-md' : PILL_IDLE
+            }`}
+          >
+            <span aria-hidden>{emoji}</span>
+            <span className="hidden @lg:inline">{t(label)}</span>
+            <span className="@lg:hidden">{short[locale]}</span>
+          </button>
+        ))}
+      </div>
 
       <div
         role="group"
@@ -124,40 +158,44 @@ export function SceneToolbar({
         ))}
       </div>
 
-      <RegionJump activePreset={activePreset} onFocusPreset={onFocusPreset} />
+      <RegionJump mapMode={mapMode} activePreset={activePreset} onFocusPreset={onFocusPreset} />
 
-      <div
-        role="group"
-        aria-label={t('toolbar.timeOfDay')}
-        className={`flex gap-0.5 rounded-full p-1 ${GLASS}`}
-      >
-        {MOODS.map(({ key, emoji, label }) => (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={timeOfDay === key}
-            aria-label={t(label)}
-            title={t(label)}
-            onClick={() => onChangeTimeOfDay(key)}
-            className={`${PILL} ${timeOfDay === key ? PILL_ACTIVE : PILL_IDLE}`}
+      {mapMode === '3d' && (
+        <>
+          <div
+            role="group"
+            aria-label={t('toolbar.timeOfDay')}
+            className={`flex gap-0.5 rounded-full p-1 ${GLASS}`}
           >
-            <span aria-hidden>{emoji}</span>
-            <span className="hidden @3xl:inline">{t(label)}</span>
-          </button>
-        ))}
-      </div>
+            {MOODS.map(({ key, emoji, label }) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={timeOfDay === key}
+                aria-label={t(label)}
+                title={t(label)}
+                onClick={() => onChangeTimeOfDay(key)}
+                className={`${PILL} ${timeOfDay === key ? PILL_ACTIVE : PILL_IDLE}`}
+              >
+                <span aria-hidden>{emoji}</span>
+                <span className="hidden @min-[84rem]:inline">{t(label)}</span>
+              </button>
+            ))}
+          </div>
 
-      <button
-        type="button"
-        aria-pressed={showLabels}
-        aria-label={t('toolbar.labels')}
-        title={t('toolbar.labels')}
-        onClick={onToggleLabels}
-        className={showLabels ? LABELS_ON : GLASS_BUTTON}
-      >
-        <span aria-hidden>🗺️</span>
-        <span className="hidden @3xl:inline">{t('toolbar.labels')}</span>
-      </button>
+          <button
+            type="button"
+            aria-pressed={showLabels}
+            aria-label={t('toolbar.labels')}
+            title={t('toolbar.labels')}
+            onClick={onToggleLabels}
+            className={showLabels ? LABELS_ON : GLASS_BUTTON}
+          >
+            <span aria-hidden>🏷️</span>
+            <span className="hidden @min-[84rem]:inline">{t('toolbar.labels')}</span>
+          </button>
+        </>
+      )}
 
       {!isPicking && (
         <>
@@ -170,7 +208,7 @@ export function SceneToolbar({
             className={GLASS_BUTTON}
           >
             <LayoutTemplate className="size-4 text-rose-600" aria-hidden />
-            <span className="hidden @xl:inline">{t('toolbar.templates')}</span>
+            <span className={actionLabel}>{t('toolbar.templates')}</span>
           </button>
           <button
             type="button"
@@ -181,7 +219,7 @@ export function SceneToolbar({
             className={GLASS_BUTTON}
           >
             <span aria-hidden>🔗</span>
-            <span className="hidden @xl:inline">{t('toolbar.share')}</span>
+            <span className={actionLabel}>{t('toolbar.share')}</span>
           </button>
           <button
             type="button"
@@ -201,9 +239,10 @@ export function SceneToolbar({
 
 /** Pills for the usual regions, plus a menu with every camera preset. */
 function RegionJump({
+  mapMode,
   activePreset,
   onFocusPreset,
-}: Pick<SceneToolbarProps, 'activePreset' | 'onFocusPreset'>) {
+}: Pick<SceneToolbarProps, 'mapMode' | 'activePreset' | 'onFocusPreset'>) {
   const { locale, t } = useLocale();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -223,7 +262,7 @@ function RegionJump({
       setOpen(false);
       moreRef.current?.focus();
     };
-    // Capturing, because the 3D canvas may stop the event on its way up.
+    // Capturing, because the map may stop the event on its way up.
     window.addEventListener('pointerdown', handlePointerDown, true);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
@@ -234,7 +273,12 @@ function RegionJump({
 
   return (
     // Takes its own row until everything fits on one line.
-    <div ref={rootRef} className="relative z-10 order-last max-w-full @min-[90rem]:order-none">
+    <div
+      ref={rootRef}
+      className={`relative z-10 order-last max-w-full ${
+        mapMode === '3d' ? '@min-[112rem]:order-none' : '@min-[92rem]:order-none'
+      }`}
+    >
       <div
         role="group"
         aria-label={t('toolbar.regions')}

@@ -31,6 +31,8 @@ export interface KyushuSceneProps {
   focusPreset: CameraFocusPreset | null;
   focusCoords: [number, number, number] | null;
   focusNonce: number;
+  /** Stops to fit into view together. Bump the nonce to start. */
+  focusBounds?: { coords: [number, number, number][]; nonce: number } | null;
   isTourActive: boolean;
   isTourPlaying: boolean;
   tourProgress: number;
@@ -149,6 +151,7 @@ export function KyushuScene({
   focusPreset,
   focusCoords,
   focusNonce,
+  focusBounds = null,
   isTourActive,
   isTourPlaying,
   tourProgress,
@@ -204,6 +207,7 @@ export function KyushuScene({
             focusPreset={focusPreset}
             focusCoords={focusCoords}
             focusNonce={focusNonce}
+            focusBounds={focusBounds}
             followVehicle={followCamera}
             insetLeft={insetLeft}
             isTourPlaying={isTourPlaying}
