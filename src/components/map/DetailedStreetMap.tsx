@@ -7,6 +7,9 @@ import 'leaflet/dist/leaflet.css';
 import { Map as MapIcon, Minus, Plus, Route, Satellite } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { TRANSPORT_META, getDayColor, inferRegionFromCoords } from '../../data/presets';
+import { DECORATIVE_CORRIDORS } from '../../data/realRoutes';
+import { getStopPassCoverage } from '../../data/transitPasses';
+import type { TransitPass } from '../../data/transitPasses';
 import { useLatestCallback } from '../../hooks/useLatestCallback';
 import { translate } from '../../i18n/translations';
 import type { TranslationKey } from '../../i18n/translations';
@@ -23,6 +26,7 @@ import {
   buildGoogleMapsDirectionsUrl,
   buildGoogleMapsPlaceUrl,
   latLonToScene,
+  sceneToLatLon,
 } from '../../utils/geo';
 import {
   HAS_STREET_ROUTER,
@@ -67,6 +71,7 @@ export interface DetailedStreetMapProps {
   manualWeather?: WeatherCondition;
   weatherSnapshot?: RegionalWeatherSnapshot | null;
   weatherHourIndex?: number;
+  activePass?: TransitPass | null;
   onSelectItem: (id: string) => void;
   onEditItem: (item: ItineraryItem) => void;
   onPickLocation: (coords: [number, number, number], region: RegionId) => void;
@@ -729,6 +734,7 @@ interface StopCardProps {
   arrival: string | null;
   weather: HourlyWeatherPoint | null;
   isLiveWeather: boolean;
+  activePass?: TransitPass | null;
   locale: Locale;
   onEdit: () => void;
 }
@@ -740,11 +746,13 @@ function StopCard({
   arrival,
   weather,
   isLiveWeather,
+  activePass = null,
   locale,
   onEdit,
 }: StopCardProps) {
   const flight = formatFlight(item.flightMeta);
   const { nights, checkIn } = item.hotelMeta ?? {};
+  const passCoverage = activePass ? getStopPassCoverage(item, activePass) : null;
   const action =
     'flex min-h-9 items-center justify-center rounded-xl px-3 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500';
 
@@ -784,6 +792,36 @@ function StopCard({
       {weather && isLiveWeather && (
         <div className="mt-0.5 text-[10px] text-slate-500">
           {translate(locale, 'weather.attribution')}
+        </div>
+      )}
+
+      {activePass && passCoverage && (
+        <div
+          className={`mt-2 inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${
+            passCoverage.status === 'home'
+              ? 'text-white'
+              : passCoverage.status === 'interoperable'
+                ? 'border-sky-300 bg-sky-50 text-sky-900'
+                : 'border-slate-200 bg-slate-100 text-slate-500'
+          }`}
+          style={
+            passCoverage.status === 'home'
+              ? { backgroundColor: activePass.color, borderColor: activePass.color }
+              : undefined
+          }
+        >
+          <span aria-hidden>{activePass.emoji}</span>
+          <span>
+            {translate(
+              locale,
+              passCoverage.status === 'home'
+                ? 'pass.stopBadgeHome'
+                : passCoverage.status === 'interoperable'
+                  ? 'pass.stopBadgeInterop'
+                  : 'pass.stopBadgeOutside',
+              { name: activePass.shortName[locale] },
+            )}
+          </span>
         </div>
       )}
 
@@ -1051,6 +1089,7 @@ export function DetailedStreetMap({
   manualWeather = 'clear',
   weatherSnapshot = null,
   weatherHourIndex = 0,
+  activePass = null,
   onSelectItem,
   onEditItem,
   onPickLocation,
@@ -1296,6 +1335,63 @@ export function DetailedStreetMap({
     };
   }, [map, hasSize, baseLayerId, locale]);
 
+  /* -------------------------- Transit pass coverage -------------------------- */
+
+  useEffect(() => {
+    if (!map || !activePass) return;
+    const layers: L.Layer[] = [];
+
+    // Coverage polygons (non-interactive so picking and clicks pass through)
+    for (const zone of activePass.zones) {
+      const isInterop = Boolean(zone.isInteroperable);
+      const color = isInterop ? (activePass.interopColor ?? activePass.color) : activePass.color;
+      const polygon = L.polygon(zone.points, {
+        color,
+        weight: isInterop ? 2 : 3,
+        dashArray: isInterop ? '6 6' : undefined,
+        fillColor: color,
+        fillOpacity: isInterop ? 0.1 : 0.19,
+        interactive: false,
+      }).addTo(map);
+      polygon.bringToBack();
+      layers.push(polygon);
+    }
+
+    // Highlighted rail corridors covered by the pass
+    if (activePass.corridorIds?.length) {
+      const wanted = new Set(activePass.corridorIds);
+      for (const corridor of DECORATIVE_CORRIDORS) {
+        if (!wanted.has(corridor.id) || corridor.points.length < 2) continue;
+        const latLngs: LatLng[] = corridor.points.map(([x, , z]) => {
+          const { lat, lng } = sceneToLatLon(x, z);
+          return [lat, lng];
+        });
+        const glow = L.polyline(latLngs, {
+          color: activePass.color,
+          weight: corridor.kind === 'rail' ? 7 : 5,
+          opacity: 0.35,
+          lineCap: 'round',
+          lineJoin: 'round',
+          interactive: false,
+        }).addTo(map);
+        const core = L.polyline(latLngs, {
+          color: activePass.color,
+          weight: corridor.kind === 'rail' ? 3 : 2.2,
+          opacity: 0.9,
+          dashArray: corridor.kind === 'rail' ? undefined : '5 5',
+          lineCap: 'round',
+          lineJoin: 'round',
+          interactive: false,
+        }).addTo(map);
+        layers.push(glow, core);
+      }
+    }
+
+    return () => {
+      layers.forEach((layer) => layer.remove());
+    };
+  }, [map, activePass]);
+
   /* ----------------------------------- Picking --------------------------------- */
 
   const pickLocation = useLatestCallback(onPickLocation);
@@ -1385,6 +1481,7 @@ export function DetailedStreetMap({
                   : null
             }
             isLiveWeather={weatherMode === 'live'}
+            activePass={activePass}
             locale={locale}
             onEdit={() => onEditItem(popupItem)}
           />

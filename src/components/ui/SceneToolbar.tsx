@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, LayoutTemplate, PanelLeftOpen } from 'lucide-react';
 import { CAMERA_PRESETS } from '../../data/presets';
+import type { TransitPass } from '../../data/transitPasses';
 import { localizedLabel, useLocale } from '../../i18n/LocaleContext';
 import type { CameraFocusPreset, Locale, TimeOfDay } from '../../types/trip';
 import type { WeatherMode } from '../../utils/weather';
@@ -16,6 +17,8 @@ export interface SceneToolbarProps {
   weatherPanelOpen: boolean;
   /** Emoji of the weather on display. */
   weatherIcon: string;
+  activePass: TransitPass | null;
+  passPanelOpen: boolean;
   isTourActive: boolean;
   isTourPlaying: boolean;
   isPanelOpen: boolean;
@@ -28,6 +31,7 @@ export interface SceneToolbarProps {
   onChangeTimeOfDay: (timeOfDay: TimeOfDay) => void;
   onToggleLabels: () => void;
   onToggleWeatherPanel: () => void;
+  onTogglePassPanel: () => void;
   onToggleTour: () => void;
   onOpenPanel: () => void;
   onOpenTemplates: () => void;
@@ -82,6 +86,7 @@ const ROUND_BUTTON = `flex h-11 items-center gap-1.5 rounded-full px-3.5 text-sm
 const GLASS_BUTTON = `${ROUND_BUTTON} text-slate-800 hover:bg-white ${GLASS}`;
 const LABELS_ON = `${ROUND_BUTTON} border border-emerald-300 bg-emerald-100/90 text-emerald-900 shadow-lg backdrop-blur-xl hover:bg-emerald-100`;
 const WEATHER_ON = `${ROUND_BUTTON} border border-sky-300 bg-sky-100/90 text-sky-900 shadow-lg backdrop-blur-xl hover:bg-sky-100`;
+const PASS_ON = `${ROUND_BUTTON} border border-violet-300 bg-violet-100/95 text-violet-950 shadow-lg backdrop-blur-xl hover:bg-violet-100`;
 
 export function SceneToolbar({
   mapMode,
@@ -91,6 +96,8 @@ export function SceneToolbar({
   weatherMode,
   weatherPanelOpen,
   weatherIcon,
+  activePass,
+  passPanelOpen,
   isTourActive,
   isTourPlaying,
   isPanelOpen,
@@ -101,6 +108,7 @@ export function SceneToolbar({
   onChangeTimeOfDay,
   onToggleLabels,
   onToggleWeatherPanel,
+  onTogglePassPanel,
   onToggleTour,
   onOpenPanel,
   onOpenTemplates,
@@ -231,6 +239,21 @@ export function SceneToolbar({
               {weatherIcon}
             </span>
             <span className="-mr-1 -ml-0.5 hidden @md:inline">{t('toolbar.weather')}</span>
+          </button>
+          <button
+            type="button"
+            aria-expanded={passPanelOpen}
+            aria-label={t('pass.title')}
+            title={t('pass.title')}
+            onClick={onTogglePassPanel}
+            className={activePass || passPanelOpen ? PASS_ON : GLASS_BUTTON}
+          >
+            <span aria-hidden className="@md:-ml-1">
+              {activePass ? activePass.emoji : '🎫'}
+            </span>
+            <span className="-mr-1 -ml-0.5 hidden @md:inline">
+              {activePass ? activePass.shortName[locale] : t('toolbar.passes')}
+            </span>
           </button>
           <button
             type="button"

@@ -11,6 +11,7 @@ import type { ItemDraft, ItemKind, NewItem } from './components/ui/ItemModal';
 import { ItineraryPanel } from './components/ui/ItineraryPanel';
 import type { ItineraryPanelProps } from './components/ui/ItineraryPanel';
 import { MapLegend } from './components/ui/MapLegend';
+import { PassGuidePanel } from './components/ui/PassGuidePanel';
 import { SceneToolbar } from './components/ui/SceneToolbar';
 import { StepNavigator } from './components/ui/StepNavigator';
 import { ToastStack } from './components/ui/ToastStack';
@@ -24,6 +25,7 @@ import {
 } from './data/defaultTrip';
 import { AIRPORT_PRESETS, PRESET_LOCATIONS } from './data/presets';
 import type { CorridorKind } from './data/realRoutes';
+import { getTransitPassById } from './data/transitPasses';
 import { useLatestCallback } from './hooks/useLatestCallback';
 import { useMediaQuery } from './hooks/useMediaQuery';
 import { useToasts } from './hooks/useToasts';
@@ -452,6 +454,9 @@ export default function App() {
   const progressRef = useRef(0);
 
   const [weatherPanelOpen, setWeatherPanelOpen] = useState(false);
+  const [passPanelOpen, setPassPanelOpen] = useState(false);
+  const [activePassId, setActivePassId] = useState<string | null>(null);
+  const activePass = getTransitPassById(activePassId);
   const [weatherMode, setWeatherMode] = useState<WeatherMode>(readWeatherMode);
   const [manualWeather, setManualWeather] = useState<WeatherCondition>('rain');
   const [weatherSnapshot, setWeatherSnapshot] = useState<RegionalWeatherSnapshot | null>(null);
@@ -616,8 +621,22 @@ export default function App() {
 
   /** Opening the panel also turns the forecast on, so that a single click shows the weather. */
   const toggleWeatherPanel = () => {
-    setWeatherPanelOpen(!weatherPanelOpen);
-    if (!weatherPanelOpen && weatherMode === 'off') changeWeatherMode('live');
+    const nextOpen = !weatherPanelOpen;
+    setWeatherPanelOpen(nextOpen);
+    if (nextOpen) setPassPanelOpen(false);
+    if (nextOpen && weatherMode === 'off') changeWeatherMode('live');
+  };
+
+  const togglePassPanel = () => {
+    const nextOpen = !passPanelOpen;
+    setPassPanelOpen(nextOpen);
+    if (nextOpen) setWeatherPanelOpen(false);
+  };
+
+  const handleSelectPass = (passId: string | null) => {
+    setActivePassId(passId);
+    const chosen = getTransitPassById(passId);
+    if (chosen) handleFocusPreset(chosen.focusPreset);
   };
 
   const focusWeatherOf = (item: ItineraryItem) =>
@@ -1420,6 +1439,7 @@ export default function App() {
             timeOfDay={timeOfDay}
             showLabels={showLabels}
             roadLayers={roadLayers}
+            activePass={activePass}
             weatherMode={weatherMode}
             manualWeather={manualWeather}
             weatherSnapshot={weatherSnapshot}
@@ -1464,6 +1484,7 @@ export default function App() {
               manualWeather={manualWeather}
               weatherSnapshot={weatherSnapshot}
               weatherHourIndex={weatherHourIndex}
+              activePass={activePass}
               onSelectItem={selectItemById}
               onEditItem={panelHandlers.onEditItem}
               onPickLocation={handlePickLocation}
@@ -1493,6 +1514,7 @@ export default function App() {
             manualWeather={manualWeather}
             weatherSnapshot={weatherSnapshot}
             weatherHourIndex={weatherHourIndex}
+            activePass={activePass}
             activeTab={activeTab}
             onTabChange={setActiveTab}
           />
@@ -1561,6 +1583,8 @@ export default function App() {
               weatherMode={weatherMode}
               weatherPanelOpen={weatherPanelOpen}
               weatherIcon={weatherIcon}
+              activePass={activePass}
+              passPanelOpen={passPanelOpen}
               isTourActive={isTourActive}
               isTourPlaying={isTourPlaying}
               isPanelOpen={panelOpen}
@@ -1571,6 +1595,7 @@ export default function App() {
               onChangeTimeOfDay={setTimeOfDay}
               onToggleLabels={() => setShowLabels(!showLabels)}
               onToggleWeatherPanel={toggleWeatherPanel}
+              onTogglePassPanel={togglePassPanel}
               onToggleTour={toggleTour}
               onOpenPanel={() => togglePanel(true)}
               onOpenTemplates={() => {
@@ -1631,6 +1656,13 @@ export default function App() {
                 onToggleShowBadges={() => setShowWeatherBadges(!showWeatherBadges)}
                 onRefresh={() => loadWeather(true)}
                 onSelectZone={handleSelectWeatherZone}
+              />
+              <PassGuidePanel
+                isOpen={passPanelOpen && !pickMode}
+                trip={trip}
+                activePass={activePass}
+                onSelectPass={handleSelectPass}
+                onClose={() => setPassPanelOpen(false)}
               />
             </div>
             {/* Positioned, so that messages show above the weather where both do not fit. */}

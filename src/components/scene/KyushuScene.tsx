@@ -3,6 +3,7 @@ import type { ErrorInfo, ReactNode } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CAMERA_PRESETS } from '../../data/presets';
+import type { TransitPass } from '../../data/transitPasses';
 import { translate } from '../../i18n/translations';
 import type {
   CameraFocusPreset,
@@ -27,6 +28,7 @@ import { CameraRig } from './CameraRig';
 import { DEFAULT_ROAD_LAYERS, DioramaWorld } from './DioramaWorld';
 import type { RoadLayerVisibility } from './DioramaWorld';
 import { Landmarks } from './Landmarks';
+import { PassOverlay } from './PassOverlay';
 import { RouteNetwork } from './RouteNetwork';
 import { TourVehicle } from './TourVehicle';
 import { WeatherEffects } from './WeatherEffects';
@@ -38,6 +40,8 @@ export interface KyushuSceneProps {
   showLabels?: boolean;
   /** Visibility of expressways, national highways, high-speed rail and local rail. */
   roadLayers?: RoadLayerVisibility;
+  /** Optional active IC card or rail pass whose coverage zones & rail lines glow on the 3D map. */
+  activePass?: TransitPass | null;
   selectedDay: DayNumber | 'all';
   selectedItemId: string | null;
   timeOfDay: TimeOfDay;
@@ -221,6 +225,7 @@ interface StaticWorldProps {
   locale: Locale;
   showLabels: boolean;
   roadLayers: RoadLayerVisibility;
+  activePass: TransitPass | null;
   hotelItems: ItineraryItem[];
   pickMode: boolean;
   onPickLocation: KyushuSceneProps['onPickLocation'];
@@ -233,6 +238,7 @@ const StaticWorld = memo(function StaticWorld({
   locale,
   showLabels,
   roadLayers,
+  activePass,
   hotelItems,
   pickMode,
   onPickLocation,
@@ -249,6 +255,7 @@ const StaticWorld = memo(function StaticWorld({
         pickMode={pickMode}
         onPickLocation={onPickLocation}
       />
+      <PassOverlay pass={activePass} locale={locale} showLabels={showLabels} />
       <Landmarks timeOfDay={timeOfDay} hotelItems={hotelItems} />
     </Suspense>
   );
@@ -259,6 +266,7 @@ export function KyushuScene({
   locale,
   showLabels = true,
   roadLayers = DEFAULT_ROAD_LAYERS,
+  activePass = null,
   selectedDay,
   selectedItemId,
   timeOfDay,
@@ -316,6 +324,7 @@ export function KyushuScene({
             locale={locale}
             showLabels={showLabels}
             roadLayers={roadLayers}
+            activePass={activePass}
             hotelItems={hotelItems}
             pickMode={pickMode}
             onPickLocation={handlePickLocation}

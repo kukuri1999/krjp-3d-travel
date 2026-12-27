@@ -21,6 +21,8 @@ import {
   REGION_META,
   TRANSPORT_META,
 } from '../../data/presets';
+import { getStopPassCoverage } from '../../data/transitPasses';
+import type { TransitPass } from '../../data/transitPasses';
 import { localizedLabel, useLocale } from '../../i18n/LocaleContext';
 import type { TranslateFn } from '../../i18n/LocaleContext';
 import type {
@@ -89,6 +91,8 @@ export interface ItineraryPanelProps
   weatherSnapshot?: RegionalWeatherSnapshot | null;
   /** The hour shown for stops that the forecast does not reach. */
   weatherHourIndex?: number;
+  /** Active IC card or rail pass to show per-stop coverage chips. */
+  activePass?: TransitPass | null;
   activeTab: PanelTab;
   onTabChange: (tab: PanelTab) => void;
   onSelectDay: (day: DayNumber | 'all') => void;
@@ -1095,6 +1099,7 @@ interface StopCardProps
     | 'manualWeather'
     | 'weatherSnapshot'
     | 'weatherHourIndex'
+    | 'activePass'
   > {
   item: ItineraryItem;
   sequence: number;
@@ -1131,6 +1136,7 @@ function StopCard({
   manualWeather,
   weatherSnapshot,
   weatherHourIndex,
+  activePass,
 }: StopCardProps) {
   const { locale, t } = useLocale();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -1140,6 +1146,7 @@ function StopCard({
   const region = REGION_META[item.region];
   const flight = item.flightMeta && formatFlight(item.flightMeta);
   const hotel = item.hotelMeta && formatHotel(item.hotelMeta, t);
+  const passCoverage = activePass ? getStopPassCoverage(item, activePass) : null;
 
   // Keyboard users select through the title button, whose click bubbles up to the card.
   return (
@@ -1281,6 +1288,34 @@ function StopCard({
       {hotel && (
         <p className="mt-2 w-fit max-w-full rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-bold break-words text-indigo-900 tabular-nums">
           <span aria-hidden>🏨</span> {hotel}
+        </p>
+      )}
+      {activePass && passCoverage && (
+        <p
+          className={`mt-1.5 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${
+            passCoverage.status === 'home'
+              ? 'text-white'
+              : passCoverage.status === 'interoperable'
+                ? 'border-sky-300 bg-sky-50 text-sky-900'
+                : 'border-slate-200 bg-slate-100 text-slate-500'
+          }`}
+          style={
+            passCoverage.status === 'home'
+              ? { backgroundColor: activePass.color, borderColor: activePass.color }
+              : undefined
+          }
+        >
+          <span aria-hidden>{activePass.emoji}</span>
+          <span>
+            {t(
+              passCoverage.status === 'home'
+                ? 'pass.stopBadgeHome'
+                : passCoverage.status === 'interoperable'
+                  ? 'pass.stopBadgeInterop'
+                  : 'pass.stopBadgeOutside',
+              { name: activePass.shortName[locale] },
+            )}
+          </span>
         </p>
       )}
       {isSelected && item.hotelMeta?.address && (
