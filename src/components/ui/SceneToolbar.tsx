@@ -35,20 +35,21 @@ export interface SceneToolbarProps {
   onOpenShare: () => void;
 }
 
-const LOCALES: Locale[] = ['ko', 'ja'];
+const LOCALES: Locale[] = ['ko', 'en', 'ja'];
+const LOCALE_SHORT: Record<Locale, string> = { ko: '한', en: 'EN', ja: '日' };
 
 const MAP_MODES = [
-  { key: '3d', emoji: '🌏', label: 'view.mode3d', short: { ko: '3D', ja: '3D' } },
-  { key: 'detail', emoji: '🗺️', label: 'view.modeDetail', short: { ko: '상세', ja: '詳細' } },
+  { key: '3d', emoji: '🌏', label: 'view.mode3d', short: { ko: '3D', en: '3D', ja: '3D' } },
+  { key: 'detail', emoji: '🗺️', label: 'view.modeDetail', short: { ko: '상세', en: 'Map', ja: '詳細' } },
 ] as const;
 
 /** Short names for the pills. The menu next to them has the full names of all presets. */
 const QUICK_REGIONS: { preset: CameraFocusPreset; label: Record<Locale, string> }[] = [
-  { preset: 'all', label: { ko: '한·일 전체', ja: '日韓全体' } },
-  { preset: 'korea', label: { ko: '한국', ja: '韓国' } },
-  { preset: 'kyushu', label: { ko: '규슈', ja: '九州' } },
-  { preset: 'kansai', label: { ko: '간사이', ja: '関西' } },
-  { preset: 'kanto', label: { ko: '도쿄', ja: '東京' } },
+  { preset: 'all', label: { ko: '한·일 전체', en: 'All', ja: '日韓全体' } },
+  { preset: 'korea', label: { ko: '한국', en: 'Korea', ja: '韓国' } },
+  { preset: 'kyushu', label: { ko: '규슈', en: 'Kyushu', ja: '九州' } },
+  { preset: 'kansai', label: { ko: '간사이', en: 'Kansai', ja: '関西' } },
+  { preset: 'kanto', label: { ko: '도쿄', en: 'Tokyo', ja: '東京' } },
 ];
 
 const ALL_REGIONS: { preset: CameraFocusPreset; emoji: string }[] = [
@@ -63,7 +64,7 @@ const ALL_REGIONS: { preset: CameraFocusPreset; emoji: string }[] = [
   { preset: 'okinawa', emoji: '🐠' },
 ];
 
-const MORE_REGIONS: Record<Locale, string> = { ko: '더보기', ja: '他エリア' };
+const MORE_REGIONS: Record<Locale, string> = { ko: '더보기', en: 'More', ja: '他エリア' };
 
 const MOODS = [
   { key: 'day', emoji: '☀️', label: 'toolbar.day' },
@@ -165,11 +166,13 @@ export function SceneToolbar({
             type="button"
             lang={option}
             aria-pressed={locale === option}
-            title={locale === option ? undefined : t('lang.toggleHint')}
+            aria-label={t(`lang.${option}`)}
+            title={t(`lang.${option}`)}
             onClick={() => setLocale(option)}
             className={`${PILL} ${locale === option ? 'bg-rose-600 text-white' : PILL_IDLE}`}
           >
-            {t(`lang.${option}`)}
+            <span className="hidden @min-[76rem]:inline">{t(`lang.${option}`)}</span>
+            <span className="@min-[76rem]:hidden">{LOCALE_SHORT[option]}</span>
           </button>
         ))}
       </div>

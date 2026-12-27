@@ -242,31 +242,51 @@ const ADAPTIVE_WIDTH_CHUNK = /* glsl */ `
 `;
 
 /**
- * Material hook that adapts a tube's width to the camera distance. The tube may be wider than the
- * route it belongs to, as the halo around flights is.
+ * Material hook that adapts a tube's width to the camera distance and adds a smooth directional
+ * pulse traveling from start to end along active ground/rail/ferry routes (0 extra draw calls).
  */
 function useAdaptiveWidth(
   routeRadius: number,
   tubeRadius = routeRadius,
-): THREE.Material['onBeforeCompile'] {
+  flowSpeed = 0,
+): { onBeforeCompile: THREE.Material['onBeforeCompile']; timeUniform: { value: number } } {
   const [uniforms] = useState(() => ({
     routeRadius: { value: routeRadius },
     tubeRadius: { value: tubeRadius },
+    uFlowTime: { value: 0 },
+    uFlowSpeed: { value: flowSpeed },
   }));
   useLayoutEffect(() => {
     uniforms.routeRadius.value = routeRadius;
     uniforms.tubeRadius.value = tubeRadius;
-  }, [uniforms, routeRadius, tubeRadius]);
+    uniforms.uFlowSpeed.value = flowSpeed;
+  }, [uniforms, routeRadius, tubeRadius, flowSpeed]);
 
-  return useCallback<THREE.Material['onBeforeCompile']>(
+  const onBeforeCompile = useCallback<THREE.Material['onBeforeCompile']>(
     (shader) => {
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader = `uniform float routeRadius;
 uniform float tubeRadius;
-${shader.vertexShader.replace('#include <begin_vertex>', ADAPTIVE_WIDTH_CHUNK)}`;
+varying float vRouteAlong;
+${shader.vertexShader
+  .replace('#include <begin_vertex>', ADAPTIVE_WIDTH_CHUNK)
+  .replace('#include <uv_vertex>', '#include <uv_vertex>\nvRouteAlong = uv.x;')}`;
+      if (flowSpeed > 0) {
+        shader.fragmentShader = `uniform float uFlowTime;
+uniform float uFlowSpeed;
+varying float vRouteAlong;
+${shader.fragmentShader.replace(
+  '#include <emissivemap_fragment>',
+  `#include <emissivemap_fragment>
+  float flowPhase = fract(vRouteAlong * 7.0 - uFlowTime * uFlowSpeed);
+  float pulse = smoothstep(0.0, 0.25, flowPhase) * (1.0 - smoothstep(0.25, 0.55, flowPhase));
+  totalEmissiveRadiance += vec3(0.45, 0.52, 0.62) * pulse * 0.55;`,
+)}`;
+      }
     },
-    [uniforms],
+    [uniforms, flowSpeed],
   );
+  return { onBeforeCompile, timeUniform: uniforms.uFlowTime };
 }
 
 function useTubeGeometry(curve: THREE.CatmullRomCurve3, radius: number): THREE.TubeGeometry {
@@ -290,7 +310,7 @@ interface FlightEffectsProps {
 function FlightEffects({ curve, color, radius, dimmed }: FlightEffectsProps) {
   const haloRadius = radius * 2.4;
   const halo = useTubeGeometry(curve, haloRadius);
-  const adaptHaloWidth = useAdaptiveWidth(radius, haloRadius);
+  const { onBeforeCompile: adaptHaloWidth } = useAdaptiveWidth(radius, haloRadius);
   const haloMaterial = useRef<THREE.MeshBasicMaterial>(null);
   const beads = useRef<THREE.Group>(null);
   // One material for all beads so they fade together.
@@ -380,7 +400,14 @@ const RouteSegment = memo(function RouteSegment({
   const airborne = isAirborneLeg(from, to, transport);
   const radius = getRouteRadius(airborne, emphasis === 'dimmed');
   const geometry = useTubeGeometry(curve, radius);
-  const adaptWidth = useAdaptiveWidth(radius);
+  const flowSpeed = airborne
+    ? 0
+    : transport === 'shinkansen'
+      ? 0.95
+      : transport === 'ferry'
+        ? 0.45
+        : 0.65;
+  const { onBeforeCompile: adaptWidth, timeUniform } = useAdaptiveWidth(radius, radius, flowSpeed);
 
   const color = getDayColor(day);
   const glowColor = useMemo(
@@ -391,7 +418,12 @@ const RouteSegment = memo(function RouteSegment({
   const targetOpacity = emphasis === 'dimmed' ? DIMMED_OPACITY : emphasis === 'normal' ? 0.92 : 1;
   const [initialOpacity] = useState(targetOpacity);
   const material = useRef<THREE.MeshStandardMaterial>(null);
-  useFrame((_, delta) => fadeMaterial(material.current, targetOpacity, delta));
+  useFrame(({ clock }, delta) => {
+    fadeMaterial(material.current, targetOpacity, delta);
+    if (flowSpeed > 0) {
+      timeUniform.value = emphasis === 'dimmed' ? 0 : clock.elapsedTime;
+    }
+  });
 
   return (
     <group position={[0, getDayLayerHeight(day), 0]}>

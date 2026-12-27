@@ -587,6 +587,8 @@ const LIVE_RATE_URL = 'https://api.frankfurter.dev/v1/latest?from=JPY&to=KRW';
 const LIVE_RATE_TIMEOUT_MS = 5000;
 const MIN_LIVE_RATE = 400;
 const MAX_LIVE_RATE = 2000;
+const LIVE_RATE_CACHE_KEY = 'tabiorama-fx-jpy-krw-v1';
+const LIVE_RATE_TTL_MS = 6 * 60 * 60_000; // 6 hours (ECB publishes once per business day)
 
 /**
  * Latest KRW per 100 JPY, rounded to a whole number, and the date it was published. Throws an Error
@@ -595,6 +597,27 @@ const MAX_LIVE_RATE = 2000;
 export async function fetchLiveJpyToKrwRate(
   signal?: AbortSignal,
 ): Promise<{ ratePer100Jpy: number; date: string }> {
+  try {
+    const cachedRaw = localStorage.getItem(LIVE_RATE_CACHE_KEY);
+    if (cachedRaw) {
+      const cached = JSON.parse(cachedRaw) as {
+        ratePer100Jpy?: number;
+        date?: string;
+        savedAt?: number;
+      };
+      if (
+        typeof cached.ratePer100Jpy === 'number' &&
+        typeof cached.date === 'string' &&
+        typeof cached.savedAt === 'number' &&
+        Date.now() - cached.savedAt < LIVE_RATE_TTL_MS
+      ) {
+        return { ratePer100Jpy: cached.ratePer100Jpy, date: cached.date };
+      }
+    }
+  } catch {
+    // Fall through to live fetch.
+  }
+
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
@@ -618,6 +641,14 @@ export async function fetchLiveJpyToKrwRate(
   const plausible = ratePer100Jpy >= MIN_LIVE_RATE && ratePer100Jpy <= MAX_LIVE_RATE;
   if (!plausible || typeof date !== 'string') {
     throw new Error('The exchange rate service sent an unusable answer.');
+  }
+  try {
+    localStorage.setItem(
+      LIVE_RATE_CACHE_KEY,
+      JSON.stringify({ ratePer100Jpy, date, savedAt: Date.now() }),
+    );
+  } catch {
+    // Ignore storage quota errors.
   }
   return { ratePer100Jpy, date };
 }

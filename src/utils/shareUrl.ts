@@ -1,7 +1,7 @@
 import LZString from 'lz-string';
 import { DEFAULT_EXCHANGE_RATE } from '../data/defaultTrip';
 import { PRESET_LOCATIONS } from '../data/presets';
-import { translate } from '../i18n/translations';
+import { localizedName, translate } from '../i18n/translations';
 import type {
   ChecklistItem,
   FlightMeta,
@@ -168,7 +168,9 @@ function packItem(item: ItineraryItem, usePresetRef: boolean): JsonObject {
   const preset = usePresetRef ? findMatchingPreset(item) : undefined;
   const matchesPresetName =
     preset !== undefined &&
-    (item.locationName === preset.name || item.locationName === preset.nameJa);
+    (item.locationName === preset.name ||
+      item.locationName === preset.nameEn ||
+      item.locationName === preset.nameJa);
   const hasGps = lat !== undefined && lng !== undefined;
   const packed = pack(
     {
@@ -266,7 +268,7 @@ function unpackItem(packed: JsonObject, index: number, locale: Locale): JsonObje
     id: `shared-item-${index + 1}`,
     time: '',
     title: '',
-    locationName: preset ? (locale === 'ja' ? preset.nameJa : preset.name) : '',
+    locationName: preset ? localizedName(preset, locale) : '',
     region: preset?.region,
     googleQuery: preset?.googleQuery,
     cost: 0,
@@ -333,6 +335,45 @@ const SHARE_API_PATH = '/api/share';
 const CREATE_TIMEOUT_MS = 5000;
 const FETCH_TIMEOUT_MS = 7000;
 const DEFAULT_EXPIRY_DAYS = 365;
+const SHORT_CACHE_KEY = 'tabiorama-short-url-cache-v1';
+const SHORT_CACHE_MAX = 40;
+
+/** Caches created short links per compressed payload so reopening Share never burns extra KV calls. */
+const shortUrlMemoryCache = new Map<string, ShortShareResult>();
+
+function readCachedShortUrl(payload: string): ShortShareResult | null {
+  const inMem = shortUrlMemoryCache.get(payload);
+  if (inMem) return inMem;
+  try {
+    const raw = sessionStorage.getItem(SHORT_CACHE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, ShortShareResult>;
+    const hit = map?.[payload];
+    if (hit && typeof hit.url === 'string' && hit.isShort) {
+      shortUrlMemoryCache.set(payload, hit);
+      return hit;
+    }
+  } catch {
+    // Ignore storage failures.
+  }
+  return null;
+}
+
+function writeCachedShortUrl(payload: string, result: ShortShareResult) {
+  shortUrlMemoryCache.set(payload, result);
+  try {
+    const raw = sessionStorage.getItem(SHORT_CACHE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, ShortShareResult>) : {};
+    const entries = Object.entries(parsed).filter(([k]) => k !== payload);
+    entries.unshift([payload, result]);
+    sessionStorage.setItem(
+      SHORT_CACHE_KEY,
+      JSON.stringify(Object.fromEntries(entries.slice(0, SHORT_CACHE_MAX))),
+    );
+  } catch {
+    // Memory cache still prevents duplicate calls in this tab.
+  }
+}
 
 /** A share link that cannot be opened, with a message for the user. Trying again will not help. */
 export class ShareLinkError extends Error {}
@@ -397,6 +438,17 @@ export async function createShortShareUrl(
 ): Promise<ShortShareResult> {
   const payload = encodeTripToShareHash(trip, options).slice(SHARE_HASH_PREFIX.length);
   const fallbackUrl = buildShareUrl(trip, options);
+  const cached = readCachedShortUrl(payload);
+  if (cached) return cached;
+
+  // Local dev servers do not host the Cloudflare Worker API; fall back immediately with 0 wasted fetches.
+  const isLocal =
+    typeof window !== 'undefined' &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+  if (isLocal) {
+    return { url: fallbackUrl, isShort: false };
+  }
+
   try {
     const { data } = await requestApi(
       SHARE_API_PATH,
@@ -414,15 +466,17 @@ export async function createShortShareUrl(
       typeof url === 'string' &&
       url.includes(SHORT_SHARE_PATH_PREFIX)
     ) {
-      return {
+      const result: ShortShareResult = {
         url,
         id,
         isShort: true,
         expiresInDays: typeof expiresInDays === 'number' ? expiresInDays : DEFAULT_EXPIRY_DAYS,
       };
+      writeCachedShortUrl(payload, result);
+      return result;
     }
   } catch {
-    // The long link works without the server.
+    // The long link works without the server (including if daily KV free quota is reached).
   }
   return { url: fallbackUrl, isShort: false };
 }

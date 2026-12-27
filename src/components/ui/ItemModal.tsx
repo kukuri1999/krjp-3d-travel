@@ -196,6 +196,7 @@ function airportLabel(airport: PresetLocation, locale: Locale): string {
 
 const DEPARTURE_TITLES: Record<Locale, { domestic: string; international: string }> = {
   ko: { domestic: '탑승 수속 · 출발', international: '출국 수속 · 출발' },
+  en: { domestic: 'Boarding & Departure', international: 'Check-in & Departure' },
   ja: { domestic: '搭乗手続き・出発', international: '出国手続き・出発' },
 };
 
@@ -1175,10 +1176,13 @@ function PlacePicker({
         preset.region === region &&
         [
           meta.label,
+          meta.labelEn,
           meta.labelJa,
           preset.name,
+          preset.nameEn,
           preset.nameJa,
           preset.description,
+          preset.descriptionEn,
           preset.descriptionJa,
           preset.googleQuery,
           preset.airportCode,

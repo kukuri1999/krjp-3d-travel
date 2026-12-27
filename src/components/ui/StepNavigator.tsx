@@ -4,6 +4,16 @@ import { localizedLabel, useLocale } from '../../i18n/LocaleContext';
 import type { DayNumber, ItineraryItem, Locale } from '../../types/trip';
 import { buildGoogleMapsDirectionsUrl } from '../../utils/geo';
 import { computeHaversineKm, formatDistance, getItemLatLng } from '../../utils/streetRouting';
+import {
+  buildManualWeatherPoint,
+  getWeatherForStop,
+  WEATHER_META,
+} from '../../utils/weather';
+import type {
+  RegionalWeatherSnapshot,
+  WeatherCondition,
+  WeatherMode,
+} from '../../utils/weather';
 
 export interface StepNavigatorProps {
   /** Stops of the selected day, or of the whole trip. The buttons step through these. */
@@ -13,13 +23,18 @@ export interface StepNavigatorProps {
   selectedItemId: string | null;
   mapMode: '3d' | 'detail';
   selectedDay: DayNumber | 'all';
+  tripStartDate?: string;
+  weatherMode?: WeatherMode;
+  manualWeather?: WeatherCondition;
+  weatherSnapshot?: RegionalWeatherSnapshot | null;
+  weatherHourIndex?: number;
   onSelectItem: (item: ItineraryItem) => void;
   onToggleMapMode: () => void;
   onFitCurrentView: () => void;
 }
 
-const FROM: Record<Locale, string> = { ko: '이전', ja: '前' };
-const TO: Record<Locale, string> = { ko: '다음', ja: '次' };
+const FROM: Record<Locale, string> = { ko: '이전', en: 'Prev', ja: '前' };
+const TO: Record<Locale, string> = { ko: '다음', en: 'Next', ja: '次' };
 
 const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500';
@@ -35,6 +50,11 @@ export function StepNavigator({
   selectedItemId,
   mapMode,
   selectedDay,
+  tripStartDate = '',
+  weatherMode = 'off',
+  manualWeather = 'clear',
+  weatherSnapshot = null,
+  weatherHourIndex = 0,
   onSelectItem,
   onToggleMapMode,
   onFitCurrentView,
@@ -62,6 +82,13 @@ export function StepNavigator({
     : previous
       ? { from: previous, to: current }
       : undefined;
+
+  const stopWeather =
+    weatherMode === 'manual'
+      ? buildManualWeatherPoint(manualWeather)
+      : weatherMode === 'live'
+        ? getWeatherForStop(weatherSnapshot, current, tripStartDate, weatherHourIndex)
+        : null;
 
   return (
     <section
@@ -101,6 +128,15 @@ export function StepNavigator({
                 <MapPin className="size-3 shrink-0" aria-hidden />
                 <span className="truncate">{current.locationName}</span>
               </span>
+              {stopWeather && (
+                <span
+                  title={t(`weather.${stopWeather.condition}`)}
+                  className="ml-auto shrink-0 rounded-full bg-sky-50 px-1.5 py-0.5 text-[11px] font-bold text-sky-900 tabular-nums ring-1 ring-sky-200/80"
+                >
+                  <span aria-hidden>{WEATHER_META[stopWeather.condition].emoji}</span>{' '}
+                  {Math.round(stopWeather.tempC)}°C
+                </span>
+              )}
             </span>
             <span className="mt-0.5 block truncate text-base leading-snug font-bold text-slate-900">
               {current.title}

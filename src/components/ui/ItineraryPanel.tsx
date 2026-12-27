@@ -121,19 +121,29 @@ const TABS = [
   { key: 'checklist', label: 'tab.checklist' },
 ] as const satisfies { key: PanelTab; label: string }[];
 
-const ADD_DAY: Record<Locale, string> = { ko: '+ 일차', ja: '+ 日' };
+const ADD_DAY: Record<Locale, string> = { ko: '+ 일차', en: '+ Day', ja: '+ 日' };
 const EMPTY_TITLE: Record<Locale, string> = {
   ko: '아직 등록된 일정이 없습니다',
+  en: 'No stops planned yet',
   ja: 'まだ予定がありません',
 };
-const MOVE_TO_DAY: Record<Locale, string> = { ko: '다른 일차로 이동', ja: '別の日へ移動' };
+const MOVE_TO_DAY: Record<Locale, string> = {
+  ko: '다른 일차로 이동',
+  en: 'Move to another day',
+  ja: '別の日へ移動',
+};
 
 const NOT_AT_STOP_TIME: Record<Locale, string> = {
   ko: '일정 시각의 예보가 아직 없어 선택한 시각의 날씨를 표시',
+  en: 'Stop time is outside the 48h window—showing the selected forecast hour',
   ja: '予定時刻の予報がまだないため、選択中の時刻の天気を表示',
 };
 
-const NEARBY_DETAIL: Record<Locale, string> = { ko: '주변 상세 지도', ja: '周辺の詳細地図' };
+const NEARBY_DETAIL: Record<Locale, string> = {
+  ko: '주변 상세 지도',
+  en: 'Nearby street map',
+  ja: '周辺の詳細地図',
+};
 
 const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500';

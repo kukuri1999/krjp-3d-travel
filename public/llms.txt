@@ -1,9 +1,10 @@
 # 타비오라마 (Tabiorama · タビオラマ) — 한·일 3D 여행 디오라마 플래너
 
-> 한국 전역과 일본 전역을 구글 지도(Web Mercator) 기준 1:10m 실제 해안선과 3D 미니어처 디오라마로 시각화하고, 실제 도로·철도(KTX·신칸센)·항공·페리 경로에 따라 여행 일정을 자유롭게 계획·편집·URL 공유할 수 있는 무료 웹 애플리케이션입니다. 로그인 없이 브라우저(localStorage)에 자동 저장되며 한국어와 일본어(日本語)를 완전 지원합니다.
+> 한국 전역과 일본 전역을 구글 지도(Web Mercator) 기준 1:10m 실제 해안선과 3D 미니어처 디오라마로 시각화하고, 실제 도로·철도(KTX·신칸센)·항공·페리 경로와 1시간 단위 실시간 날씨에 따라 여행 일정을 자유롭게 계획·편집·URL 공유할 수 있는 무료 웹 애플리케이션입니다. 로그인 없이 브라우저(localStorage)에 자동 저장되며 한국어·English·日本語 3개 언어를 완전 지원합니다.
 
 - Live URL: https://go.tabiorama.workers.dev/
 - Korean URL: https://go.tabiorama.workers.dev/?lang=ko
+- English URL: https://go.tabiorama.workers.dev/?lang=en
 - Japanese URL: https://go.tabiorama.workers.dev/?lang=ja
 - Full LLM Reference: https://go.tabiorama.workers.dev/llms-full.txt
 - Sitemap: https://go.tabiorama.workers.dev/sitemap.xml
@@ -16,11 +17,12 @@
 - **Flight & Hotel Scheduling Wizards**: Dedicated Flight Wizard (14 major KR/JP airports: ICN, GMP, PUS, CJU, FUK, KMJ, OIT, KOJ, KIX, NRT, HND, NGO, CTS, OKA) with paired departure/arrival stops and 3D flight arcs, plus Hotel Location Wizard with live OpenStreetMap Nominatim search, 83 built-in presets, 3D map picking, and automatic 3D miniature hotel buildings on the map.
 - **Flexible Days & 9 Regional Templates**: Starts clean and empty by default; supports adding/deleting days (1–30 days), moving stops across days, and 1-click loading of 9 curated regional representative sightseeing templates (Kyushu, Tokyo/Kanto, Osaka/Kyoto/Nara, Hokkaido, Okinawa, Nagoya/Chubu, Seoul/Capital, Busan/Gyeongju, Jeju).
 - **Zero-Login Browser Storage & URL Sharing**: Automatically saves to browser `localStorage`, exports/imports JSON backups, and shares full itineraries as short `/s/:id` URLs (Cloudflare Workers + KV, kept for 1 year) or, when the server is unavailable, as self-contained compressed `#share=...` links (`lz-string`), with non-destructive preview vs. save-to-browser handling.
-- **3D Auto-Tour & Google Maps Integration**: Animated 3D airplane, Shinkansen/KTX, bus/car, ferry, and traveler playback with Day/Sunset/Night lighting, KRW/JPY budget calculator, packing checklist, and 1-click Google Maps directions (`hl=ko` / `hl=ja`) on every route leg.
+- **3D Auto-Tour & Google Maps Integration**: Animated 3D airplane, Shinkansen/KTX, bus/car, ferry, and traveler playback with Day/Sunset/Night lighting, KRW/JPY budget calculator, packing checklist, and 1-click Google Maps directions (`hl=ko` / `hl=en` / `hl=ja`) on every route leg.
 
 ## Supported Languages
 
 - Korean (`한국어`, `ko`)
+- English (`English`, `en`)
 - Japanese (`日本語`, `ja`)
 
 ## Regional Representative Templates

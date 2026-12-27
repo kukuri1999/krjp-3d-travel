@@ -7,11 +7,15 @@ import { localizedLabel, useLocale } from '../../i18n/LocaleContext';
 import type { ItineraryItem, Locale, TripData } from '../../types/trip';
 import { formatJPY, formatKRW, toJPY, toKRW } from '../../utils/storage';
 import { computeHaversineKm, formatDistance, getItemLatLng } from '../../utils/streetRouting';
+import { getWeatherForStop, WEATHER_META } from '../../utils/weather';
+import type { RegionalWeatherSnapshot } from '../../utils/weather';
 import { CHECKLIST_GROUPS } from './BudgetPanel';
 
 export interface PrintSummaryModalProps {
   isOpen: boolean;
   trip: TripData;
+  weatherSnapshot?: RegionalWeatherSnapshot | null;
+  weatherHourIndex?: number;
   onClose: () => void;
 }
 
@@ -44,7 +48,12 @@ export function PrintSummaryModal({ isOpen, ...props }: PrintSummaryModalProps) 
   return isOpen ? createPortal(<PrintDialog {...props} />, document.body) : null;
 }
 
-function PrintDialog({ trip, onClose }: Omit<PrintSummaryModalProps, 'isOpen'>) {
+function PrintDialog({
+  trip,
+  weatherSnapshot = null,
+  weatherHourIndex = 0,
+  onClose,
+}: Omit<PrintSummaryModalProps, 'isOpen'>) {
   const { t } = useLocale();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const headingId = useId();
@@ -95,7 +104,11 @@ function PrintDialog({ trip, onClose }: Omit<PrintSummaryModalProps, 'isOpen'>) 
           </button>
         </header>
         <div className="min-h-0 overflow-y-auto overscroll-contain sm:p-6 print:overflow-visible print:p-0">
-          <Booklet trip={trip} />
+          <Booklet
+            trip={trip}
+            weatherSnapshot={weatherSnapshot}
+            weatherHourIndex={weatherHourIndex}
+          />
         </div>
       </div>
     </dialog>
@@ -106,7 +119,15 @@ function PrintDialog({ trip, onClose }: Omit<PrintSummaryModalProps, 'isOpen'>) 
 // Booklet
 // ---------------------------------------------------------------------------
 
-function Booklet({ trip }: { trip: TripData }) {
+function Booklet({
+  trip,
+  weatherSnapshot,
+  weatherHourIndex,
+}: {
+  trip: TripData;
+  weatherSnapshot: RegionalWeatherSnapshot | null;
+  weatherHourIndex: number;
+}) {
   const { t } = useLocale();
   const { items, startDate, dayCount, dayThemes, checklist } = trip;
   const flights = items.filter(({ category, flightMeta }) => category === 'flight' || flightMeta);
@@ -143,9 +164,14 @@ function Booklet({ trip }: { trip: TripData }) {
               startDate={startDate}
               theme={dayThemes?.[index + 1]}
               items={items}
+              weatherSnapshot={weatherSnapshot}
+              weatherHourIndex={weatherHourIndex}
             />
           ))}
         </div>
+        {weatherSnapshot && (
+          <p className="mt-3 text-xs text-slate-500">{t('weather.attribution')}</p>
+        )}
       </Section>
 
       {checklist.length > 0 && (
@@ -370,7 +396,14 @@ function HotelCard({ item, startDate }: ReservationProps) {
       rows={[
         [t('hotel.checkIn'), checkIn && withDate(item.day, checkIn)],
         [t('hotel.checkOut'), withDate(nights && item.day + nights, checkOut)],
-        [t('hotel.nights'), nights ? t('hotel.nightsValue', { nights }) : undefined],
+        [
+          t('hotel.nights'),
+          nights
+            ? locale === 'en' && nights === 1
+              ? '1 night'
+              : t('hotel.nightsValue', { nights })
+            : undefined,
+        ],
         [t('hotel.confirmationCode'), confirmationCode],
         [t('hotel.address'), address],
         [t('modal.budget'), item.cost > 0 ? formatCost(item) : undefined],
@@ -388,12 +421,16 @@ function DayTimetable({
   startDate,
   theme,
   items,
+  weatherSnapshot,
+  weatherHourIndex,
 }: {
   day: number;
   startDate: string;
   theme: string | undefined;
   /** The whole trip, as the first leg of a day starts at the last stop of an earlier one. */
   items: ItineraryItem[];
+  weatherSnapshot: RegionalWeatherSnapshot | null;
+  weatherHourIndex: number;
 }) {
   const { locale, t } = useLocale();
   const stops = items.flatMap((item, index) =>
@@ -417,7 +454,14 @@ function DayTimetable({
       ) : (
         <ol className="mt-1.5 divide-y divide-slate-200 border-y border-slate-300">
           {stops.map(({ item, previous }) => (
-            <TimetableRow key={item.id} item={item} previous={previous} />
+            <TimetableRow
+              key={item.id}
+              item={item}
+              previous={previous}
+              startDate={startDate}
+              weatherSnapshot={weatherSnapshot}
+              weatherHourIndex={weatherHourIndex}
+            />
           ))}
         </ol>
       )}
@@ -428,15 +472,22 @@ function DayTimetable({
 function TimetableRow({
   item,
   previous,
+  startDate,
+  weatherSnapshot,
+  weatherHourIndex,
 }: {
   item: ItineraryItem;
   previous: ItineraryItem | undefined;
+  startDate: string;
+  weatherSnapshot: RegionalWeatherSnapshot | null;
+  weatherHourIndex: number;
 }) {
   const { locale, t } = useLocale();
   const transport = TRANSPORT_META[item.transport];
   const distance =
     previous &&
     formatDistance(computeHaversineKm(getItemLatLng(previous), getItemLatLng(item)), locale);
+  const weather = getWeatherForStop(weatherSnapshot, item, startDate, weatherHourIndex);
 
   return (
     <li className="grid break-inside-avoid grid-cols-[3.75rem_minmax(0,1fr)_auto] gap-x-3 py-2">
@@ -444,7 +495,17 @@ function TimetableRow({
         {item.time || t('item.timeUndecided')}
       </span>
       <div className="[overflow-wrap:anywhere]">
-        <p className="font-bold break-keep text-slate-900">{item.title}</p>
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-bold break-keep text-slate-900">
+          <span>{item.title}</span>
+          {weather && (
+            <span
+              className={`rounded-full bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-900 tabular-nums ${KEEP_COLORS}`}
+            >
+              {WEATHER_META[weather.condition].emoji} {Math.round(weather.tempC)}°C ·{' '}
+              {t(`weather.${weather.condition}`)}
+            </span>
+          )}
+        </p>
         <p className="text-xs break-keep text-slate-700">
           <span aria-hidden>📍</span> {item.locationName}
         </p>

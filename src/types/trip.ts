@@ -1,4 +1,4 @@
-export type Locale = 'ko' | 'ja';
+export type Locale = 'ko' | 'en' | 'ja';
 
 /** 1-based day of the trip, up to 30. */
 export type DayNumber = number;
@@ -136,6 +136,8 @@ export interface PresetLocation {
   id: string;
   /** Korean name */
   name: string;
+  /** English name */
+  nameEn: string;
   /** Japanese name */
   nameJa: string;
   country: 'korea' | 'japan';
@@ -149,6 +151,8 @@ export interface PresetLocation {
   googleQuery: string;
   /** Korean description */
   description: string;
+  /** English description */
+  descriptionEn: string;
   /** Japanese description */
   descriptionJa: string;
   defaultCategory: CategoryType;
@@ -171,12 +175,12 @@ export type TripTemplateId =
 
 export interface TripTemplateMeta {
   id: TripTemplateId;
-  name: { ko: string; ja: string };
-  subtitle: { ko: string; ja: string };
+  name: Record<Locale, string>;
+  subtitle: Record<Locale, string>;
   direction: 'kr-to-jp' | 'jp-to-kr' | 'custom';
   days: number;
   /** Country being visited. Groups the templates in the picker. */
   country?: 'korea' | 'japan' | 'custom';
   /** Signature landmarks on one line, separated by middle dots. */
-  highlights?: { ko: string; ja: string };
+  highlights?: Record<Locale, string>;
 }

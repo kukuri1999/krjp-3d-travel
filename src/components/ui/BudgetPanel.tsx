@@ -89,21 +89,40 @@ const TEMPLATE_GROUPS: {
   country: NonNullable<TripTemplateMeta['country']>;
   title: Record<Locale, string>;
 }[] = [
-  { country: 'japan', title: { ko: '🇯🇵 일본 지역 대표 투어', ja: '🇯🇵 日本エリアの代表ツアー' } },
-  { country: 'korea', title: { ko: '🇰🇷 한국 지역 대표 투어', ja: '🇰🇷 韓国エリアの代表ツアー' } },
-  { country: 'custom', title: { ko: '✨ 빈 여행으로 시작', ja: '✨ 白紙の旅行から始める' } },
+  {
+    country: 'japan',
+    title: { ko: '🇯🇵 일본 지역 대표 투어', en: '🇯🇵 Signature Japan Routes', ja: '🇯🇵 日本エリアの代表ツアー' },
+  },
+  {
+    country: 'korea',
+    title: { ko: '🇰🇷 한국 지역 대표 투어', en: '🇰🇷 Signature Korea Routes', ja: '🇰🇷 韓国エリアの代表ツアー' },
+  },
+  {
+    country: 'custom',
+    title: { ko: '✨ 빈 여행으로 시작', en: '✨ Start from Scratch', ja: '✨ 白紙の旅行から始める' },
+  },
 ];
 
 const SHARE_BY_URL: Record<Locale, string> = {
   ko: 'URL로 일정 공유하기',
+  en: 'Share Trip via URL',
   ja: 'URLでプランを共有する',
 };
 const PRINT_ITINERARY: Record<Locale, string> = {
   ko: '일정표 인쇄 / PDF',
+  en: 'Print / Save PDF',
   ja: '旅程表を印刷 / PDF',
 };
-const FEWER_TRAVELERS: Record<Locale, string> = { ko: '인원 줄이기', ja: '人数を減らす' };
-const MORE_TRAVELERS: Record<Locale, string> = { ko: '인원 늘리기', ja: '人数を増やす' };
+const FEWER_TRAVELERS: Record<Locale, string> = {
+  ko: '인원 줄이기',
+  en: 'Decrease travelers',
+  ja: '人数を減らす',
+};
+const MORE_TRAVELERS: Record<Locale, string> = {
+  ko: '인원 늘리기',
+  en: 'Increase travelers',
+  ja: '人数を増やす',
+};
 
 /** Every source outside the project. Details are in THIRD_PARTY_LICENSES.md. */
 const CREDITS: {
@@ -111,7 +130,7 @@ const CREDITS: {
   sources: { name: string; url: string; license: string; licenseUrl?: string }[];
 }[] = [
   {
-    title: { ko: '날씨 (1시간 단위로 재구성)', ja: '天気（1時間単位に再構成）' },
+    title: { ko: '날씨 (1시간 단위로 재구성)', en: 'Hourly Weather (Reconstructed)', ja: '天気（1時間単位に再構成）' },
     sources: [
       {
         name: 'MET Norway',
@@ -122,7 +141,7 @@ const CREDITS: {
     ],
   },
   {
-    title: { ko: '지도 데이터', ja: '地図データ' },
+    title: { ko: '지도 데이터', en: 'Map Data', ja: '地図データ' },
     sources: [
       {
         name: '© OpenStreetMap contributors',
@@ -139,7 +158,7 @@ const CREDITS: {
     ],
   },
   {
-    title: { ko: '해안선', ja: '海岸線' },
+    title: { ko: '해안선', en: 'Coastlines', ja: '海岸線' },
     sources: [
       {
         name: 'Natural Earth 1:10m',
@@ -150,11 +169,11 @@ const CREDITS: {
     ],
   },
   {
-    title: { ko: '환율', ja: '為替レート' },
+    title: { ko: '환율', en: 'Exchange Rates', ja: '為替レート' },
     sources: [{ name: 'Frankfurter / ECB', url: 'https://frankfurter.dev/', license: 'MIT' }],
   },
   {
-    title: { ko: '글꼴', ja: 'フォント' },
+    title: { ko: '글꼴', en: 'Fonts', ja: 'フォント' },
     sources: [
       {
         name: 'Pretendard · Pretendard JP',
@@ -165,7 +184,7 @@ const CREDITS: {
     ],
   },
   {
-    title: { ko: '오픈소스 라이브러리', ja: 'オープンソースライブラリ' },
+    title: { ko: '오픈소스 라이브러리', en: 'Open-Source Libraries', ja: 'オープンソースライブラリ' },
     sources: [
       { name: 'React', url: 'https://react.dev/', license: 'MIT' },
       { name: 'Three.js', url: 'https://threejs.org/', license: 'MIT' },

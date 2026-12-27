@@ -1,8 +1,11 @@
 /**
- * Cloudflare Worker for Japan <-> Korea 3D Travel Diorama Planner
- * - Serves Vite static assets with SPA fallback & SEO/GEO headers
- * - POST /api/share & GET /api/share/:id -> KV-backed short URLs (/s/:id)
- * - GET /api/weather?lat=...&lon=... -> Commercial-compliant MET Norway proxy with edge caching
+ * Cloudflare Worker for Tabiorama (타비오라마 · タビオラマ)
+ * Designed strictly for Cloudflare Workers Free Plan sustainability:
+ * - Static assets, SEO/GEO files, and /s/:id SPA HTML are served directly by Workers Static Assets
+ *   (unlimited & free, 0 Worker invocations) with custom headers in `public/_headers`.
+ * - Only `/api/*` invokes this Worker:
+ *   - POST /api/share & GET /api/share/:id -> Edge-cached KV short URLs with strict validation & quota fallback
+ *   - GET /api/weather?lat=...&lon=... -> Commercial-compliant MET Norway proxy with 45m edge cache
  */
 
 export interface Env {
@@ -15,12 +18,22 @@ export interface Env {
   };
 }
 
+interface WorkerExecutionContext {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
 const SHARE_TTL_SECONDS = 60 * 60 * 24 * 365; // 1 year
-const MAX_PAYLOAD_BYTES = 256 * 1024; // 256 KB guard
+const MAX_BODY_BYTES = 140 * 1024; // 140 KB request body guard
+const MAX_PAYLOAD_CHARS = 128 * 1024; // 128 KB compressed LZString guard
 const SHORT_ID_PATTERN = /^[a-z0-9]{6,12}$/i;
+/** LZString.compressToEncodedURIComponent alphabet (+, -, $, _, A-Z, a-z, 0-9). */
+const LZ_URI_PATTERN = /^[A-Za-z0-9+$\-_]+$/;
 const SHORT_ALPHABET = '23456789abcdefghjkmnpqrstuvwxyz'; // unambiguous 31-char alphabet
-const WEATHER_USER_AGENT =
-  'tabiorama/1.0 (+https://go.tabiorama.workers.dev)';
+const WEATHER_USER_AGENT = 'tabiorama/1.0 (+https://go.tabiorama.workers.dev)';
+
+function getEdgeCache(): Cache | undefined {
+  return (caches as unknown as { default?: Cache }).default;
+}
 
 function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {
@@ -44,9 +57,20 @@ async function hashShortId(payload: string): Promise<string> {
   return id;
 }
 
-async function handleCreateShare(request: Request, env: Env, origin: string): Promise<Response> {
+async function handleCreateShare(
+  request: Request,
+  env: Env,
+  ctx: WorkerExecutionContext,
+  origin: string,
+): Promise<Response> {
+  // Reject cross-site browser requests so third-party pages cannot burn our Free Plan KV write quota.
+  const reqOrigin = request.headers.get('origin');
+  if (reqOrigin && reqOrigin !== origin) {
+    return jsonResponse({ error: 'forbidden_origin' }, 403, { 'Cache-Control': 'no-store' });
+  }
+
   const contentLength = Number(request.headers.get('content-length') ?? '0');
-  if (contentLength > MAX_PAYLOAD_BYTES) {
+  if (contentLength > MAX_BODY_BYTES) {
     return jsonResponse({ error: 'payload_too_large' }, 413);
   }
 
@@ -56,7 +80,7 @@ async function handleCreateShare(request: Request, env: Env, origin: string): Pr
   } catch {
     return jsonResponse({ error: 'invalid_body' }, 400);
   }
-  if (rawText.length === 0 || rawText.length > MAX_PAYLOAD_BYTES) {
+  if (rawText.length === 0 || rawText.length > MAX_BODY_BYTES) {
     return jsonResponse({ error: 'invalid_payload_size' }, 413);
   }
 
@@ -72,17 +96,67 @@ async function handleCreateShare(request: Request, env: Env, origin: string): Pr
       ? (parsed as { payload: unknown }).payload
       : null;
 
-  if (typeof payload !== 'string' || payload.length < 8 || payload.length > 200_000) {
+  if (
+    typeof payload !== 'string' ||
+    payload.length < 8 ||
+    payload.length > MAX_PAYLOAD_CHARS ||
+    !LZ_URI_PATTERN.test(payload)
+  ) {
     return jsonResponse({ error: 'invalid_payload' }, 400);
   }
 
   const id = await hashShortId(payload);
-  const existing = await env.SHARE_KV.get(id);
-  if (existing !== payload) {
-    await env.SHARE_KV.put(id, payload, { expirationTtl: SHARE_TTL_SECONDS });
+  const cache = getEdgeCache();
+  const getCacheKey = new Request(`${origin}/api/share/${id}`, { method: 'GET' });
+
+  // 1. Fast path: check edge cache first (0 KV reads & 0 KV writes if already cached!).
+  let reused = false;
+  if (cache) {
+    const cached = await cache.match(getCacheKey);
+    if (cached) {
+      try {
+        const cachedData = (await cached.json()) as { payload?: string };
+        if (cachedData?.payload === payload) reused = true;
+      } catch {
+        // Ignore malformed cache entry.
+      }
+    }
   }
 
-  console.log(JSON.stringify({ event: 'share_created', id, bytes: payload.length, reused: existing === payload }));
+  // 2. Otherwise check KV and write only when new (protects 1,000/day Free Plan KV write limit).
+  if (!reused) {
+    try {
+      const existing = await env.SHARE_KV.get(id);
+      if (existing === payload) {
+        reused = true;
+      } else {
+        await env.SHARE_KV.put(id, payload, { expirationTtl: SHARE_TTL_SECONDS });
+      }
+    } catch (error) {
+      // On Cloudflare Free Plan, exceeding daily KV limits returns an error (never bills overage).
+      // Return 429 so the client gracefully falls back to a self-contained #share=... URL.
+      console.warn(
+        JSON.stringify({
+          event: 'share_kv_limit_or_error',
+          id,
+          message: error instanceof Error ? error.message : String(error),
+        }),
+      );
+      return jsonResponse({ error: 'quota_exceeded' }, 429, { 'Cache-Control': 'no-store' });
+    }
+  }
+
+  // 3. Warm the GET edge cache asynchronously so immediate link opens cost 0 KV reads.
+  if (cache) {
+    const warmResponse = jsonResponse(
+      { id, payload },
+      200,
+      { 'Cache-Control': 'public, max-age=3600, s-maxage=86400' },
+    );
+    ctx.waitUntil(cache.put(getCacheKey, warmResponse));
+  }
+
+  console.log(JSON.stringify({ event: 'share_created', id, bytes: payload.length, reused }));
 
   return jsonResponse(
     {
@@ -95,25 +169,61 @@ async function handleCreateShare(request: Request, env: Env, origin: string): Pr
   );
 }
 
-async function handleGetShare(id: string, env: Env): Promise<Response> {
+async function handleGetShare(
+  id: string,
+  env: Env,
+  ctx: WorkerExecutionContext,
+  origin: string,
+): Promise<Response> {
   if (!SHORT_ID_PATTERN.test(id)) {
     return jsonResponse({ error: 'invalid_id' }, 400);
   }
-  const payload = await env.SHARE_KV.get(id);
+
+  const cache = getEdgeCache();
+  const cacheKey = new Request(`${origin}/api/share/${id}`, { method: 'GET' });
+  if (cache) {
+    const cached = await cache.match(cacheKey);
+    if (cached) return cached;
+  }
+
+  let payload: string | null;
+  try {
+    payload = await env.SHARE_KV.get(id);
+  } catch (error) {
+    console.warn(
+      JSON.stringify({
+        event: 'share_kv_read_error',
+        id,
+        message: error instanceof Error ? error.message : String(error),
+      }),
+    );
+    return jsonResponse({ error: 'storage_unavailable' }, 503, { 'Cache-Control': 'no-store' });
+  }
+
   if (!payload) {
     return jsonResponse({ error: 'not_found' }, 404, { 'Cache-Control': 'no-store' });
   }
-  return jsonResponse(
+
+  const response = jsonResponse(
     { id, payload },
     200,
-    { 'Cache-Control': 'public, max-age=3600' },
+    { 'Cache-Control': 'public, max-age=3600, s-maxage=86400' },
   );
+
+  if (cache) {
+    ctx.waitUntil(cache.put(cacheKey, response.clone()));
+  }
+  return response;
 }
 
-async function handleWeatherProxy(request: Request, url: URL): Promise<Response> {
+async function handleWeatherProxy(
+  request: Request,
+  url: URL,
+  ctx: WorkerExecutionContext,
+): Promise<Response> {
   const lat = Number(url.searchParams.get('lat'));
   const lon = Number(url.searchParams.get('lon'));
-  // Restrict proxy strictly to Korea & Japan bounding box (prevents open-proxy abuse)
+  // Restrict proxy strictly to Korea & Japan bounding box (prevents open-proxy abuse).
   if (
     !Number.isFinite(lat) ||
     !Number.isFinite(lon) ||
@@ -125,13 +235,14 @@ async function handleWeatherProxy(request: Request, url: URL): Promise<Response>
     return jsonResponse({ error: 'invalid_coordinates' }, 400);
   }
 
-  const latFixed = lat.toFixed(2);
-  const lonFixed = lon.toFixed(2);
-  const upstreamUrl = `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${latFixed}&lon=${lonFixed}`;
+  // Snap to 0.1° grid (~10 km) to maximize Cloudflare edge cache hit rate across all visitors.
+  const latGrid = lat.toFixed(1);
+  const lonGrid = lon.toFixed(1);
+  const upstreamUrl = `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${latGrid}&lon=${lonGrid}`;
 
-  const cache = (caches as unknown as { default?: Cache }).default;
+  const cache = getEdgeCache();
   const cacheKey = new Request(
-    `${url.origin}/api/weather?lat=${latFixed}&lon=${lonFixed}`,
+    `${url.origin}/api/weather?lat=${latGrid}&lon=${lonGrid}`,
     { method: 'GET' },
   );
 
@@ -148,7 +259,14 @@ async function handleWeatherProxy(request: Request, url: URL): Promise<Response>
   });
 
   if (!upstream.ok) {
-    console.error(JSON.stringify({ event: 'weather_upstream_error', status: upstream.status, lat: latFixed, lon: lonFixed }));
+    console.error(
+      JSON.stringify({
+        event: 'weather_upstream_error',
+        status: upstream.status,
+        lat: latGrid,
+        lon: lonGrid,
+      }),
+    );
     return jsonResponse({ error: 'upstream_error', status: upstream.status }, 502);
   }
 
@@ -157,89 +275,43 @@ async function handleWeatherProxy(request: Request, url: URL): Promise<Response>
     status: 200,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'public, max-age=1800, s-maxage=1800',
+      'Cache-Control': 'public, max-age=1800, s-maxage=2700, stale-while-revalidate=1800',
       'X-Weather-Attribution': 'MET Norway (CC BY 4.0)',
       'X-Content-Type-Options': 'nosniff',
     },
   });
 
   if (cache && request.method === 'GET') {
-    await cache.put(cacheKey, response.clone());
+    ctx.waitUntil(cache.put(cacheKey, response.clone()));
   }
   return response;
 }
 
-function applyStaticHeaders(pathname: string, assetResponse: Response): Response {
-  const headers = new Headers(assetResponse.headers);
-  headers.set('X-Content-Type-Options', 'nosniff');
-  headers.set('X-Frame-Options', 'SAMEORIGIN');
-  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-
-  if (pathname.startsWith('/assets/')) {
-    headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-  } else if (pathname === '/llms.txt' || pathname === '/llms-full.txt') {
-    headers.set('Content-Type', 'text/markdown; charset=utf-8');
-    headers.set('Cache-Control', 'public, max-age=3600');
-    headers.set('Access-Control-Allow-Origin', '*');
-    headers.set('X-Robots-Tag', 'index, follow');
-  } else if (pathname === '/robots.txt') {
-    headers.set('Content-Type', 'text/plain; charset=utf-8');
-    headers.set('Cache-Control', 'public, max-age=3600');
-  } else if (pathname === '/sitemap.xml') {
-    headers.set('Content-Type', 'application/xml; charset=utf-8');
-    headers.set('Cache-Control', 'public, max-age=3600');
-  } else if (pathname === '/site.webmanifest') {
-    headers.set('Content-Type', 'application/manifest+json; charset=utf-8');
-    headers.set('Cache-Control', 'public, max-age=3600');
-  }
-
-  return new Response(assetResponse.body, {
-    status: assetResponse.status,
-    statusText: assetResponse.statusText,
-    headers,
-  });
-}
-
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: WorkerExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const { pathname } = url;
 
     // 1. Short Share API
     if (pathname === '/api/share' && request.method === 'POST') {
-      return handleCreateShare(request, env, url.origin);
+      return handleCreateShare(request, env, ctx, url.origin);
     }
     if (pathname.startsWith('/api/share/') && request.method === 'GET') {
       const id = pathname.slice('/api/share/'.length).replace(/\/$/, '');
-      return handleGetShare(id, env);
+      return handleGetShare(id, env, ctx, url.origin);
     }
 
     // 2. Commercial-compliant MET Norway Weather Proxy
     if (pathname === '/api/weather' && request.method === 'GET') {
-      return handleWeatherProxy(request, url);
+      return handleWeatherProxy(request, url, ctx);
     }
 
-    // 3. Short Share Page (/s/:id) -> serve SPA index.html
-    if (pathname.startsWith('/s/')) {
-      const indexReq = new Request(`${url.origin}/index.html`, {
-        method: request.method,
-        headers: request.headers,
-      });
-      const res = await env.ASSETS.fetch(indexReq);
-      return applyStaticHeaders('/index.html', res);
+    // 3. Unknown /api/* routes return JSON 404 (never fall through to HTML).
+    if (pathname.startsWith('/api/')) {
+      return jsonResponse({ error: 'not_found' }, 404, { 'Cache-Control': 'no-store' });
     }
 
-    // 4. Static Assets + SPA fallback
-    const assetRes = await env.ASSETS.fetch(request);
-    if (assetRes.status === 404 && !pathname.includes('.')) {
-      const indexReq = new Request(`${url.origin}/index.html`, {
-        method: request.method,
-        headers: request.headers,
-      });
-      const fallback = await env.ASSETS.fetch(indexReq);
-      return applyStaticHeaders('/index.html', fallback);
-    }
-    return applyStaticHeaders(pathname, assetRes);
+    // 4. Static Assets fallback (normally handled before Worker invocation for free).
+    return env.ASSETS.fetch(request);
   },
 };

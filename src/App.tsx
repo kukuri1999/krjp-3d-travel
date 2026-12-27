@@ -194,6 +194,7 @@ const SHOW_LABELS_KEY = 'krjp-3d-show-labels';
 
 const LOAD_FAILED: Record<Locale, string> = {
   ko: '화면을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.',
+  en: 'Could not load this view. Check your internet connection and reload the page.',
   ja: '画面を読み込めませんでした。通信環境を確認して、ページを再読み込みしてください。',
 };
 
@@ -329,15 +330,22 @@ function getBuiltInTexts(locale: Locale): string[] {
   ];
 }
 
+const ALL_LOCALES: Locale[] = ['ko', 'en', 'ja'];
 const builtInTranslations = new Map<Locale, Map<string, string>>();
 
-/** Translations into `locale` from the other language, worked out on first use. */
+/** Translations into `locale` from every other supported language, worked out on first use. */
 function getBuiltInTranslations(locale: Locale): Map<string, string> {
   let translations = builtInTranslations.get(locale);
   if (!translations) {
     const target = getBuiltInTexts(locale);
-    const source = getBuiltInTexts(locale === 'ko' ? 'ja' : 'ko');
-    translations = new Map(source.map((text, index) => [text, target[index]]));
+    translations = new Map();
+    for (const other of ALL_LOCALES) {
+      if (other === locale) continue;
+      const source = getBuiltInTexts(other);
+      source.forEach((text, index) => {
+        if (text && !translations!.has(text)) translations!.set(text, target[index]);
+      });
+    }
     builtInTranslations.set(locale, translations);
   }
   return translations;
@@ -346,15 +354,18 @@ function getBuiltInTranslations(locale: Locale): Map<string, string> {
 /** Kept apart from the other texts, because a stop's title may match the name of its place. */
 function localizePlaceName(name: string, locale: Locale): string {
   const place = [...PRESET_LOCATIONS, ...TEMPLATE_PLACES].find(
-    (candidate) => candidate.name === name || candidate.nameJa === name,
+    (candidate) => candidate.name === name || candidate.nameEn === name || candidate.nameJa === name,
   );
   return place ? localizedName(place, locale) : name;
 }
 
 /** Generated hotel titles contain the name of the hotel, so they are recognised by their pattern. */
 function localizeHotelTitle({ title, locationName }: ItineraryItem, locale: Locale): string | null {
-  const source = translate(locale === 'ko' ? 'ja' : 'ko', 'hotel.itemTitle', { hotel: locationName });
-  if (title !== source) return null;
+  const matched = ALL_LOCALES.some(
+    (other) =>
+      other !== locale && title === translate(other, 'hotel.itemTitle', { hotel: locationName }),
+  );
+  if (!matched) return null;
   return translate(locale, 'hotel.itemTitle', { hotel: localizePlaceName(locationName, locale) });
 }
 
@@ -1439,6 +1450,11 @@ export default function App() {
               fitDayNonce={fitDayNonce}
               isTourActive={isTourActive}
               tourProgress={tourProgress}
+              tripStartDate={trip.startDate}
+              weatherMode={weatherMode}
+              manualWeather={manualWeather}
+              weatherSnapshot={weatherSnapshot}
+              weatherHourIndex={weatherHourIndex}
               onSelectItem={selectItemById}
               onEditItem={panelHandlers.onEditItem}
               onPickLocation={handlePickLocation}
@@ -1480,6 +1496,11 @@ export default function App() {
             <TourControls
               items={items}
               dayThemes={trip.dayThemes}
+              tripStartDate={trip.startDate}
+              weatherMode={weatherMode}
+              manualWeather={manualWeather}
+              weatherSnapshot={weatherSnapshot}
+              weatherHourIndex={weatherHourIndex}
               isPlaying={isTourPlaying}
               tourProgress={tourProgress}
               speed={tourSpeed}
@@ -1499,6 +1520,11 @@ export default function App() {
               selectedItemId={selectedItemId}
               mapMode={mapMode}
               selectedDay={selectedDay}
+              tripStartDate={trip.startDate}
+              weatherMode={weatherMode}
+              manualWeather={manualWeather}
+              weatherSnapshot={weatherSnapshot}
+              weatherHourIndex={weatherHourIndex}
               onSelectItem={selectItem}
               onToggleMapMode={() => changeMapMode(mapMode === '3d' ? 'detail' : '3d')}
               onFitCurrentView={handleFitCurrentView}
@@ -1665,7 +1691,13 @@ export default function App() {
             reportLoadFailure();
           }}
         >
-          <PrintSummaryModal isOpen trip={trip} onClose={() => setPrintOpen(false)} />
+          <PrintSummaryModal
+            isOpen
+            trip={trip}
+            weatherSnapshot={weatherMode === 'live' ? weatherSnapshot : null}
+            weatherHourIndex={weatherHourIndex}
+            onClose={() => setPrintOpen(false)}
+          />
         </LazyView>
       )}
 

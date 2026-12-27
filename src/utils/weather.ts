@@ -34,6 +34,7 @@ export type WeatherZoneId =
 export interface WeatherZone {
   id: WeatherZoneId;
   nameKo: string;
+  nameEn: string;
   nameJa: string;
   lat: number;
   lng: number;
@@ -75,29 +76,40 @@ export interface RegionalWeatherSnapshot {
 function zone(
   id: WeatherZoneId,
   nameKo: string,
+  nameEn: string,
   nameJa: string,
   lat: number,
   lng: number,
   radius: number,
 ): WeatherZone {
-  return { id, nameKo, nameJa, lat, lng, coords: latLonToScene(lat, lng), radius };
+  return { id, nameKo, nameEn, nameJa, lat, lng, coords: latLonToScene(lat, lng), radius };
 }
 
 /** MET Norway rejects coordinates with more than four decimals. */
 export const WEATHER_ZONES: WeatherZone[] = [
-  zone('seoul', '서울', 'ソウル', 37.5665, 126.978, 4.8),
-  zone('busan', '부산', '釜山', 35.1796, 129.0756, 4.4),
-  zone('jeju', '제주', '済州', 33.4996, 126.5312, 3.5),
-  zone('kyushu', '규슈', '九州', 33.5902, 130.4017, 5.4),
-  zone('kansai', '간사이', '関西', 34.6937, 135.5023, 5.8),
-  zone('kanto', '간토', '関東', 35.6762, 139.6503, 6),
-  zone('hokkaido', '홋카이도', '北海道', 43.0618, 141.3545, 6.5),
-  zone('okinawa', '오키나와', '沖縄', 26.2124, 127.6809, 3.8),
+  zone('seoul', '서울', 'Seoul', 'ソウル', 37.5665, 126.978, 4.8),
+  zone('busan', '부산', 'Busan', '釜山', 35.1796, 129.0756, 4.4),
+  zone('jeju', '제주', 'Jeju', '済州', 33.4996, 126.5312, 3.5),
+  zone('kyushu', '규슈', 'Kyushu', '九州', 33.5902, 130.4017, 5.4),
+  zone('kansai', '간사이', 'Kansai', '関西', 34.6937, 135.5023, 5.8),
+  zone('kanto', '간토', 'Kanto', '関東', 35.6762, 139.6503, 6),
+  zone('hokkaido', '홋카이도', 'Hokkaido', '北海道', 43.0618, 141.3545, 6.5),
+  zone('okinawa', '오키나와', 'Okinawa', '沖縄', 26.2124, 127.6809, 3.8),
 ];
+
+export function localizedZoneName(
+  target: Pick<WeatherZone, 'nameKo' | 'nameEn' | 'nameJa'>,
+  locale: Locale,
+): string {
+  if (locale === 'ja') return target.nameJa;
+  if (locale === 'en') return target.nameEn;
+  return target.nameKo;
+}
 
 export interface WeatherConditionMeta {
   emoji: string;
   labelKo: string;
+  labelEn: string;
   labelJa: string;
   /** 0 to 1. */
   fogStrength: number;
@@ -110,24 +122,25 @@ export interface WeatherConditionMeta {
 function meta(
   emoji: string,
   labelKo: string,
+  labelEn: string,
   labelJa: string,
   fogStrength: number,
   cloudDarkness: number,
   precipIntensity: number,
 ): WeatherConditionMeta {
-  return { emoji, labelKo, labelJa, fogStrength, cloudDarkness, precipIntensity };
+  return { emoji, labelKo, labelEn, labelJa, fogStrength, cloudDarkness, precipIntensity };
 }
 
 export const WEATHER_META: Record<WeatherCondition, WeatherConditionMeta> = {
-  clear: meta('☀️', '맑음', '晴れ', 0, 0, 0),
-  partly_cloudy: meta('⛅', '구름 조금', '晴れ時々曇り', 0, 0.15, 0),
-  cloudy: meta('☁️', '흐림', '曇り', 0.12, 0.45, 0),
-  fog: meta('🌫️', '안개', '霧', 1, 0.35, 0),
-  rain: meta('🌧️', '비', '雨', 0.25, 0.6, 0.5),
-  heavy_rain: meta('☔', '폭우', '大雨', 0.45, 0.85, 1),
-  thunder: meta('⛈️', '뇌우', '雷雨', 0.4, 1, 0.9),
-  snow: meta('❄️', '눈', '雪', 0.35, 0.4, 0.6),
-  sleet: meta('🌨️', '진눈깨비', 'みぞれ', 0.3, 0.55, 0.55),
+  clear: meta('☀️', '맑음', 'Clear', '晴れ', 0, 0, 0),
+  partly_cloudy: meta('⛅', '구름 조금', 'Partly Cloudy', '晴れ時々曇り', 0, 0.15, 0),
+  cloudy: meta('☁️', '흐림', 'Cloudy', '曇り', 0.12, 0.45, 0),
+  fog: meta('🌫️', '안개', 'Fog', '霧', 1, 0.35, 0),
+  rain: meta('🌧️', '비', 'Rain', '雨', 0.25, 0.6, 0.5),
+  heavy_rain: meta('☔', '폭우', 'Heavy Rain', '大雨', 0.45, 0.85, 1),
+  thunder: meta('⛈️', '뇌우', 'Thunderstorm', '雷雨', 0.4, 1, 0.9),
+  snow: meta('❄️', '눈', 'Snow', '雪', 0.35, 0.4, 0.6),
+  sleet: meta('🌨️', '진눈깨비', 'Sleet', 'みぞれ', 0.3, 0.55, 0.55),
 };
 
 function classifyCondition(
@@ -178,13 +191,15 @@ function toHourIso(timeMs: number): string {
   return `${new Date(timeMs).toISOString().slice(0, 19)}Z`;
 }
 
-/** "오늘 21시" or "今日 21時" for today in Korea and Japan, and "12/28 21:00" for other days. */
+/** "오늘 21시", "Today 21:00" or "今日 21時" for today in KST/JST, and "12/28 21:00" for other days. */
 export function formatKstJstSlot(iso: string, locale: Locale): string {
   const timeMs = Date.parse(iso);
   if (Number.isNaN(timeMs)) return '';
   const { localLabel, localDate, localHour } = toLocalTime(timeMs);
   if (localDate !== toLocalTime(Date.now()).localDate) return localLabel;
-  return locale === 'ja' ? `今日 ${localHour}時` : `오늘 ${localHour}시`;
+  if (locale === 'ja') return `今日 ${localHour}時`;
+  if (locale === 'en') return `Today ${String(localHour).padStart(2, '0')}:00`;
+  return `오늘 ${localHour}시`;
 }
 
 /* -------------------------------------------------------------------------- */

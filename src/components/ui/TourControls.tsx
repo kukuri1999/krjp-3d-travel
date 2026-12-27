@@ -4,11 +4,26 @@ import { getDayColor, TRANSPORT_META } from '../../data/presets';
 import { localizedLabel, useLocale } from '../../i18n/LocaleContext';
 import type { DayNumber, ItineraryItem, TripData } from '../../types/trip';
 import { getTourStopState } from '../../utils/tourState';
+import {
+  buildManualWeatherPoint,
+  getWeatherForStop,
+  WEATHER_META,
+} from '../../utils/weather';
+import type {
+  RegionalWeatherSnapshot,
+  WeatherCondition,
+  WeatherMode,
+} from '../../utils/weather';
 import { formatFlight, formatHotel } from './ItineraryPanel';
 
 export interface TourControlsProps {
   items: ItineraryItem[];
   dayThemes: TripData['dayThemes'];
+  tripStartDate?: string;
+  weatherMode?: WeatherMode;
+  manualWeather?: WeatherCondition;
+  weatherSnapshot?: RegionalWeatherSnapshot | null;
+  weatherHourIndex?: number;
   isPlaying: boolean;
   /** Fractional index into `items`: 2.5 is halfway between the third and fourth stops. */
   tourProgress: number;
@@ -61,6 +76,11 @@ function getDaySegments(items: ItineraryItem[]): DaySegment[] {
 export function TourControls({
   items,
   dayThemes,
+  tripStartDate = '',
+  weatherMode = 'off',
+  manualWeather = 'clear',
+  weatherSnapshot = null,
+  weatherHourIndex = 0,
   isPlaying,
   tourProgress,
   speed,
@@ -102,6 +122,12 @@ export function TourControls({
   const transport = TRANSPORT_META[current.transport];
   const flight = current.flightMeta && formatFlight(current.flightMeta);
   const details = flight || (current.hotelMeta && formatHotel(current.hotelMeta, t));
+  const stopWeather =
+    weatherMode === 'manual'
+      ? buildManualWeatherPoint(manualWeather)
+      : weatherMode === 'live'
+        ? getWeatherForStop(weatherSnapshot, current, tripStartDate, weatherHourIndex)
+        : null;
   const transitStatus = t(`tour.status.${current.transport}`, { place: current.locationName });
   const transitRoute =
     origin &&
@@ -139,6 +165,15 @@ export function TourControls({
           <p className="flex items-center gap-1 text-sm text-slate-600">
             <MapPin className="size-3.5 shrink-0" aria-hidden />
             <span className="truncate">{current.locationName}</span>
+            {stopWeather && (
+              <span
+                title={t(`weather.${stopWeather.condition}`)}
+                className="ml-1 shrink-0 rounded-full bg-sky-50 px-1.5 py-0.5 text-[11px] font-bold text-sky-900 tabular-nums ring-1 ring-sky-200/80"
+              >
+                <span aria-hidden>{WEATHER_META[stopWeather.condition].emoji}</span>{' '}
+                {Math.round(stopWeather.tempC)}°C
+              </span>
+            )}
           </p>
           {details && (
             <p

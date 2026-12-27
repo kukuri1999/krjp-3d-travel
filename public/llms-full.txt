@@ -1,7 +1,7 @@
 # 타비오라마 (Tabiorama · タビオラマ) — 한·일 3D 여행 디오라마 플래너
 
 URL: https://go.tabiorama.workers.dev/
-Languages: Korean (`ko`), Japanese (`ja`)
+Languages: Korean (`ko`), English (`en`), Japanese (`ja`)
 Pricing: Free (No account or login required)
 Storage: Client-side browser `localStorage`, JSON file export/import, short share URLs (`/s/:id`, stored in Cloudflare Workers KV for 1 year), and self-contained compressed URL hash links (`#share=...`)
 
@@ -36,7 +36,7 @@ Routes are calculated via multi-modal Dijkstra pathfinding over 363+ real GPS no
 - **Japan**: Kyushu Shinkansen, Kyushu Expressway, Nishi-Kyushu Shinkansen (Nagasaki), JR Nippo Line (Sonic / Nichirin), JR Hohi Line & Route 57 & Yamanami Highway (Kumamoto–Aso–Kurokawa–Yufuin–Beppu), JR Yufuin no Mori (Oita/Hita/Kurume), Sanyo & Tokaido Shinkansen & Expressways, Kanmon Bridge & Shin-Kanmon Tunnel, Seto Ohashi Bridge & Shikoku Loop & Awaji/Akashi Kaikyo Bridge, Kansai Airport Sky Gate Bridge, Chubu Airport Centrair Bridge, Hokuriku & Joetsu Shinkansen, Tohoku & Hokkaido Shinkansen & Seikan Tunnel, Okinawa Expressway.
 - **Airways & Ferries**: Automated 3D curved flight arcs for 14 major Korea/Japan airports (`ICN`, `GMP`, `PUS`, `CJU`, `FUK`, `KMJ`, `OIT`, `KOJ`, `KIX`, `NRT`, `HND`, `NGO`, `CTS`, `OKA`) plus maritime ferry routes (e.g., Busan ↔ Hakata).
 
-Every route connector and stop card also includes direct 1-click **Google Maps Directions** (`google.com/maps/dir/`) and **Google Maps Place Search** links localized in Korean (`hl=ko`) or Japanese (`hl=ja`).
+Every route connector and stop card also includes direct 1-click **Google Maps Directions** (`google.com/maps/dir/`) and **Google Maps Place Search** links localized in Korean (`hl=ko`), English (`hl=en`), or Japanese (`hl=ja`).
 
 ---
 
@@ -62,5 +62,5 @@ Every route connector and stop card also includes direct 1-click **Google Maps D
 ### Q3. 3D 지도의 이동 경로는 실제 도로와 기차 노선을 따르나요?
 네. 육상 이동은 실제 고속도로·교량·KTX·신칸센·특급열차 노선 그래프를 따라 바다를 가로지르지 않고 주행하며, 타임라인의 모든 구간에서 실제 구글 지도 길찾기 링크를 바로 열 수 있습니다.
 
-### Q4. 일본어도 지원하나요? (日本語にも対応していますか？)
-네. 상단 툴바의 `한국어 | 日本語` 버튼으로 전체 UI, 3D 지도 영토·도시 라벨, 9개 지역 템플릿, 구글 지도 길찾기 언어까지 즉시 전환됩니다.
+### Q4. 영어와 일본어도 지원하나요? (Does it support English and Japanese?)
+네. 상단 툴바의 `한국어 | English | 日本語` 버튼으로 전체 UI, 3D 지도 영토·도시 라벨, 9개 지역 템플릿, 날씨, 인쇄/PDF, 구글 지도 길찾기 언어까지 즉시 전환됩니다.

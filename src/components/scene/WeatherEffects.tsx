@@ -6,7 +6,12 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { translate } from '../../i18n/translations';
 import type { Locale, TimeOfDay } from '../../types/trip';
 import { getTerrainElevationAt } from '../../utils/geo';
-import { WEATHER_META, WEATHER_ZONES, getZoneWeatherAtHour } from '../../utils/weather';
+import {
+  WEATHER_META,
+  WEATHER_ZONES,
+  getZoneWeatherAtHour,
+  localizedZoneName,
+} from '../../utils/weather';
 import type {
   RegionalWeatherSnapshot,
   WeatherCondition,
@@ -651,7 +656,8 @@ interface WeatherBadgesProps {
 function WeatherBadges({ snapshot, hourIndex, timeOfDay, locale }: WeatherBadgesProps) {
   return (
     <>
-      {WEATHER_ZONES.map(({ id, nameKo, nameJa, coords: [x, y, z] }) => {
+      {WEATHER_ZONES.map((zone) => {
+        const { id, coords: [x, y, z] } = zone;
         // Zones that could not be loaded have no weather.
         const point = getZoneWeatherAtHour(snapshot, id, hourIndex);
         if (!point) return null;
@@ -671,7 +677,7 @@ function WeatherBadges({ snapshot, hourIndex, timeOfDay, locale }: WeatherBadges
               className={`pointer-events-none flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] leading-4 font-bold whitespace-nowrap tabular-nums shadow-md ring-1 backdrop-blur-sm select-none ${BADGE_LOOK[timeOfDay]}`}
             >
               <span className="sr-only">
-                {locale === 'ja' ? nameJa : nameKo} {translate(locale, `weather.${condition}`)}
+                {localizedZoneName(zone, locale)} {translate(locale, `weather.${condition}`)}
               </span>
               <span aria-hidden="true">{WEATHER_META[condition].emoji}</span>
               <span>{Math.round(tempC)}°C</span>

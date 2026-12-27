@@ -33,40 +33,49 @@ const QR_MIN_SIZE = 184;
 
 const COMPACT_DESC: Record<Locale, string> = {
   ko: '일정과 이동 경로만 담은 링크예요. 메모, 숙소 주소, 예약번호와 아직 체크하지 않은 기본 준비물은 빠져요.',
+  en: 'Shares only your itinerary and routes. Personal memos, hotel addresses, confirmation codes, and unchecked default packing items are omitted.',
   ja: '予定と移動ルートだけを入れたリンクです。メモ、宿の住所、予約番号、まだチェックしていない標準の持ち物は含まれません。',
 };
 const COMPACT_PRIVACY_NOTE: Record<Locale, string> = {
   ko: '로그인 없이 일정이 링크 안에 그대로 담겨요. 메모, 숙소 주소, 예약번호는 빠지지만, 링크를 가진 사람은 날짜, 장소, 비용을 볼 수 있어요.',
+  en: 'Your itinerary is encoded inside the link with no login. Memos, addresses, and booking codes are excluded, but anyone with the link can see dates, places, and budgets.',
   ja: 'ログイン不要で、プランはリンクの中にそのまま入ります。メモ、宿の住所、予約番号は含まれませんが、リンクを持つ人は日付、場所、費用を見られます。',
 };
 /** Unlike the long link, the short one only works because the trip is stored on the server. */
 const SHORT_PRIVACY_NOTE: Record<Locale, string> = {
   ko: '축약 URL을 만들기 위해 일정이 서버에 1년간 보관돼요. 링크를 가진 사람은 메모, 주소, 예약번호까지 볼 수 있으니, 공개하고 싶지 않다면 위의 제외 옵션을 켜 주세요.',
+  en: 'To create a short URL, your plan is stored on our server for 1 year. Anyone with the link can view memos, addresses, and booking codes—enable the exclusion toggle above to hide them.',
   ja: '短縮URLを作成するため、プランはサーバーに1年間保管されます。リンクを持つ人はメモ、住所、予約番号まで見られるので、見せたくない場合は上の除外オプションをオンにしてください。',
 };
 const SHORT_COMPACT_PRIVACY_NOTE: Record<Locale, string> = {
   ko: '축약 URL을 만들기 위해 일정이 서버에 1년간 보관돼요. 메모, 숙소 주소, 예약번호는 빠지지만, 링크를 가진 사람은 날짜, 장소, 비용을 볼 수 있어요.',
+  en: 'To create a short URL, your plan is stored on our server for 1 year. Memos, hotel addresses, and booking codes are omitted, while dates, places, and budgets remain visible.',
   ja: '短縮URLを作成するため、プランはサーバーに1年間保管されます。メモ、宿の住所、予約番号は含まれませんが、リンクを持つ人は日付、場所、費用を見られます。',
 };
 const QR_TOO_MANY_STOPS: Record<Locale, string> = {
   ko: '일정이 많아 메모를 빼도 QR 코드에 다 담을 수 없어요. 위의 "링크 복사"로 공유해 주세요.',
+  en: 'This trip has too many stops to fit in a QR code even without memos. Use "Copy Link" above to share.',
   ja: '予定が多く、メモを除いてもQRコードに収まりません。上の「リンクをコピー」で共有してください。',
 };
-const COPIED: Record<Locale, string> = { ko: '복사 완료! ✓', ja: 'コピー完了 ✓' };
+const COPIED: Record<Locale, string> = { ko: '복사 완료! ✓', en: 'Copied! ✓', ja: 'コピー完了 ✓' };
 const EMPTY_NOTE: Record<Locale, string> = {
   ko: '아직 비어 있는 여행이에요. 지금 공유해도 되지만, 일정이나 지역 템플릿을 먼저 추가하는 걸 추천해요.',
+  en: 'This trip is still empty. You can share it now, or add stops / pick a regional template first.',
   ja: 'まだ予定のない旅行です。このまま共有もできますが、先に予定やエリア別テンプレートを追加するのがおすすめです。',
 };
 const SAVE_AND_OPEN: Record<Locale, string> = {
   ko: '내 브라우저에 저장하고 열기',
+  en: 'Save to Browser & Open',
   ja: 'このブラウザに保存して開く',
 };
 const PREVIEW_ONLY: Record<Locale, string> = {
   ko: '미리보기만 하기 (내 일정 유지)',
+  en: 'Preview Only (Keep My Trip)',
   ja: 'プレビューのみ（自分のプランは維持）',
 };
 const KEEP_MINE: Record<Locale, string> = {
   ko: '닫고 내 일정 보기',
+  en: 'Close & View My Trip',
   ja: '閉じて自分のプランを見る',
 };
 

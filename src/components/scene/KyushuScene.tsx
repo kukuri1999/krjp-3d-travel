@@ -237,6 +237,7 @@ const StaticWorld = memo(function StaticWorld({
       <Atmosphere timeOfDay={timeOfDay} activeWeather={activeWeather} />
       <DioramaWorld
         timeOfDay={timeOfDay}
+        activeWeather={activeWeather}
         locale={locale}
         showLabels={showLabels}
         pickMode={pickMode}
@@ -280,17 +281,21 @@ export function KyushuScene({
 
   const hotelItems = useMemo(() => items.filter((item) => item.category === 'hotel'), [items]);
 
-  const activeWeather = useMemo(() => {
-    if (weatherMode === 'off') return null;
-    if (weatherMode === 'manual') return manualWeather;
-    return getLiveCondition(weatherSnapshot, weatherHourIndex, focusPreset, focusCoords);
-  }, [weatherMode, manualWeather, weatherSnapshot, weatherHourIndex, focusPreset, focusCoords]);
-
   // The destination as soon as the vehicle sets off, the same stop the tour bar shows.
   const activeTourIndex =
     isTourActive && items.length > 0
       ? getTourStopState(tourProgress, items.length).activeIndex
       : null;
+
+  // During tour playback, follow the active stop's region so sky/fog/water/roads stay in sync.
+  const tourCoords =
+    activeTourIndex !== null ? (items[activeTourIndex]?.coords ?? null) : null;
+
+  const activeWeather = useMemo(() => {
+    if (weatherMode === 'off') return null;
+    if (weatherMode === 'manual') return manualWeather;
+    return getLiveCondition(weatherSnapshot, weatherHourIndex, focusPreset, tourCoords ?? focusCoords);
+  }, [weatherMode, manualWeather, weatherSnapshot, weatherHourIndex, focusPreset, tourCoords, focusCoords]);
 
   return (
     // `isolate` keeps the pin labels' z-index below the app's own overlays.

@@ -33,6 +33,17 @@ import {
   getItemLatLng,
 } from '../../utils/streetRouting';
 import type { StreetRouteResult } from '../../utils/streetRouting';
+import {
+  buildManualWeatherPoint,
+  getWeatherForStop,
+  WEATHER_META,
+} from '../../utils/weather';
+import type {
+  HourlyWeatherPoint,
+  RegionalWeatherSnapshot,
+  WeatherCondition,
+  WeatherMode,
+} from '../../utils/weather';
 import { formatFlight } from '../scene/RouteNetwork';
 
 export interface DetailedStreetMapProps {
@@ -51,6 +62,11 @@ export interface DetailedStreetMapProps {
   isTourActive: boolean;
   /** Continuous position along the itinerary, 0 to items.length - 1. */
   tourProgress: number;
+  tripStartDate?: string;
+  weatherMode?: WeatherMode;
+  manualWeather?: WeatherCondition;
+  weatherSnapshot?: RegionalWeatherSnapshot | null;
+  weatherHourIndex?: number;
   onSelectItem: (id: string) => void;
   onEditItem: (item: ItineraryItem) => void;
   onPickLocation: (coords: [number, number, number], region: RegionId) => void;
@@ -76,8 +92,11 @@ interface BaseLayer {
   options: L.TileLayerOptions;
 }
 
-const GSI_CREDIT =
-  '出典：<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a> (CC BY 4.0)';
+const GSI_CREDIT: Record<Locale, string> = {
+  ko: '출처: <a href="https://maps.gsi.go.jp/development/ichiran.html">일본 국토지리원 (GSI)</a> (CC BY 4.0)',
+  en: 'Source: <a href="https://maps.gsi.go.jp/development/ichiran.html">GSI Japan</a> (CC BY 4.0)',
+  ja: '出典：<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a> (CC BY 4.0)',
+};
 
 /*
  * Operators can switch to tile hosts of their own. Those usually ask for a credit too, which goes
@@ -118,7 +137,7 @@ const BASE_LAYERS: BaseLayer[] = [
     Icon: MapIcon,
     url: 'https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png',
     // Tiles end at 18. Enlarging them beyond that beats a blank map.
-    options: { maxNativeZoom: 18, maxZoom: MAX_ZOOM, attribution: GSI_CREDIT },
+    options: { maxNativeZoom: 18, maxZoom: MAX_ZOOM, attribution: GSI_CREDIT.ja },
   },
   {
     id: 'satellite',
@@ -128,13 +147,13 @@ const BASE_LAYERS: BaseLayer[] = [
     options: {
       maxNativeZoom: 18,
       maxZoom: MAX_ZOOM,
-      attribution: CUSTOM_SAT_TILE_URL ? SAT_TILE_CREDIT : GSI_CREDIT,
+      attribution: CUSTOM_SAT_TILE_URL ? SAT_TILE_CREDIT : GSI_CREDIT.ja,
     },
   },
 ];
 
-const ZOOM_IN: Record<Locale, string> = { ko: '확대', ja: '拡大' };
-const ZOOM_OUT: Record<Locale, string> = { ko: '축소', ja: '縮小' };
+const ZOOM_IN: Record<Locale, string> = { ko: '확대', en: 'Zoom in', ja: '拡大' };
+const ZOOM_OUT: Record<Locale, string> = { ko: '축소', en: 'Zoom out', ja: '縮小' };
 
 /* -------------------------------------------------------------------------- */
 /* Styles                                                                      */
@@ -708,11 +727,22 @@ interface StopCardProps {
   previous: ItineraryItem | undefined;
   /** Distance from the previous stop, for example "🚶 450m". */
   arrival: string | null;
+  weather: HourlyWeatherPoint | null;
+  isLiveWeather: boolean;
   locale: Locale;
   onEdit: () => void;
 }
 
-function StopCard({ item, sequence, previous, arrival, locale, onEdit }: StopCardProps) {
+function StopCard({
+  item,
+  sequence,
+  previous,
+  arrival,
+  weather,
+  isLiveWeather,
+  locale,
+  onEdit,
+}: StopCardProps) {
   const flight = formatFlight(item.flightMeta);
   const { nights, checkIn } = item.hotelMeta ?? {};
   const action =
@@ -737,6 +767,25 @@ function StopCard({ item, sequence, previous, arrival, locale, onEdit }: StopCar
       <div className="mt-0.5 text-xs break-keep [overflow-wrap:anywhere] text-slate-600">
         📍 {item.locationName}
       </div>
+
+      {weather && (
+        <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-sky-200/80 bg-sky-50/80 px-2.5 py-1.5 text-xs font-bold text-sky-950 tabular-nums">
+          <span>
+            {WEATHER_META[weather.condition].emoji} {Math.round(weather.tempC)}°C ·{' '}
+            {translate(locale, `weather.${weather.condition}`)}
+          </span>
+          {weather.precipMm >= 0.1 && (
+            <span className="text-[11px] font-semibold text-sky-700">
+              {weather.precipMm.toFixed(1)}mm/h
+            </span>
+          )}
+        </div>
+      )}
+      {weather && isLiveWeather && (
+        <div className="mt-0.5 text-[10px] text-slate-500">
+          {translate(locale, 'weather.attribution')}
+        </div>
+      )}
 
       {(flight || nights || checkIn) && (
         <div className="mt-2 flex flex-wrap gap-1 text-xs font-semibold">
@@ -997,6 +1046,11 @@ export function DetailedStreetMap({
   fitDayNonce,
   isTourActive,
   tourProgress,
+  tripStartDate = '',
+  weatherMode = 'off',
+  manualWeather = 'clear',
+  weatherSnapshot = null,
+  weatherHourIndex = 0,
   onSelectItem,
   onEditItem,
   onPickLocation,
@@ -1232,11 +1286,15 @@ export function DetailedStreetMap({
   useEffect(() => {
     if (!map || !hasSize) return;
     const base = BASE_LAYERS.find(({ id }) => id === baseLayerId) ?? BASE_LAYERS[0];
-    const layer = L.tileLayer(base.url, base.options).addTo(map);
+    const attribution =
+      base.id === 'voyager' || (base.id === 'satellite' && !CUSTOM_SAT_TILE_URL)
+        ? GSI_CREDIT[locale]
+        : base.options.attribution;
+    const layer = L.tileLayer(base.url, { ...base.options, attribution }).addTo(map);
     return () => {
       layer.remove();
     };
-  }, [map, hasSize, baseLayerId]);
+  }, [map, hasSize, baseLayerId, locale]);
 
   /* ----------------------------------- Picking --------------------------------- */
 
@@ -1319,6 +1377,14 @@ export function DetailedStreetMap({
             sequence={popupIndex + 1}
             previous={popupLeg?.from}
             arrival={popupLeg ? formatLeg(getRoute(popupLeg), popupItem.transport, locale) : null}
+            weather={
+              weatherMode === 'manual'
+                ? buildManualWeatherPoint(manualWeather)
+                : weatherMode === 'live'
+                  ? getWeatherForStop(weatherSnapshot, popupItem, tripStartDate, weatherHourIndex)
+                  : null
+            }
+            isLiveWeather={weatherMode === 'live'}
             locale={locale}
             onEdit={() => onEditItem(popupItem)}
           />

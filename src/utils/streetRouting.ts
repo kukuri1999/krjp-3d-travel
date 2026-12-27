@@ -64,7 +64,11 @@ export function computePolylineKm(latLngs: [number, number][]): number {
 
 /** e.g. "450m", "3.2km" or "128km". */
 export function formatDistance(km: number, locale: Locale = 'ko'): string {
-  if (km < 0.05) return locale === 'ja' ? '徒歩すぐ' : '바로 인근';
+  if (km < 0.05) {
+    if (locale === 'ja') return '徒歩すぐ';
+    if (locale === 'en') return 'Steps away';
+    return '바로 인근';
+  }
   // Units are picked after rounding, so 0.998 km reads "1.0km" and never "1000m".
   const meters = Math.round(km * 100) * 10;
   if (meters < 1000) return `${meters}m`;
@@ -72,13 +76,18 @@ export function formatDistance(km: number, locale: Locale = 'ko'): string {
   return tenths < 10 ? `${tenths.toFixed(1)}km` : `${Math.round(km)}km`;
 }
 
-/** e.g. "약 25분" or "약 1시간 25분". */
+/** e.g. "약 25분", "~25 min" or "約25分". */
 export function formatDurationMin(minutes: number, locale: Locale = 'ko'): string {
   const total = Math.max(1, Math.round(minutes));
   const hours = Math.floor(total / 60);
   const rest = total % 60;
   if (locale === 'ja') {
     return `約${hours > 0 ? `${hours}時間` : ''}${rest > 0 ? `${rest}分` : ''}`;
+  }
+  if (locale === 'en') {
+    if (hours > 0 && rest > 0) return `~${hours}h ${rest}m`;
+    if (hours > 0) return `~${hours}h`;
+    return `~${rest} min`;
   }
   const parts = [hours > 0 ? `${hours}시간` : '', rest > 0 ? `${rest}분` : ''];
   return `약 ${parts.filter(Boolean).join(' ')}`;

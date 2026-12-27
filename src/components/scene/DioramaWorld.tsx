@@ -12,6 +12,7 @@ import {
 } from '../../data/realRoutes';
 import { translate, type TranslationKey } from '../../i18n/translations';
 import type { Locale, RegionId, TimeOfDay } from '../../types/trip';
+import type { WeatherCondition } from '../../utils/weather';
 import {
   GEO_ORIGIN_LAT,
   GEO_ORIGIN_LNG,
@@ -49,6 +50,8 @@ import {
 
 export interface DioramaWorldProps {
   timeOfDay: TimeOfDay;
+  /** Weather that tints the sea, rivers, roads and storm lighting. */
+  activeWeather?: WeatherCondition | null;
   /** Language of the region names on the map. */
   locale: Locale;
   /** Names of countries, islands and cities. On by default. */
@@ -495,14 +498,16 @@ class StripBuilder {
   private readonly positions: number[] = [];
   private readonly sides: number[] = [];
   private readonly along: number[] = [];
+  private readonly across: number[] = [];
   private readonly indices: number[] = [];
 
   /** `side` is a direction on the ground plane, which the vertex follows up and down the slope. */
-  vertex([x, z]: Ground, y: number, [sideX, sideZ]: Ground, along = 0): number {
+  vertex([x, z]: Ground, y: number, [sideX, sideZ]: Ground, along = 0, across = 0): number {
     const [slopeX, slopeZ] = groundSlope(x, z);
     this.positions.push(x, y, z);
     this.sides.push(sideX, slopeX * sideX + slopeZ * sideZ, sideZ);
     this.along.push(along);
+    this.across.push(across);
     return this.along.length - 1;
   }
 
@@ -515,6 +520,7 @@ class StripBuilder {
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
     geometry.setAttribute('aSide', new THREE.Float32BufferAttribute(this.sides, 3));
     geometry.setAttribute('aAlong', new THREE.Float32BufferAttribute(this.along, 1));
+    geometry.setAttribute('aAcross', new THREE.Float32BufferAttribute(this.across, 1));
     geometry.setIndex(this.indices);
     return geometry;
   }
@@ -537,8 +543,8 @@ function createStrips(lines: Ground[][], lift: number): THREE.BufferGeometry {
       // Ends reach half a width further, which closes the notch where two corridors meet at an angle.
       const cap = i === 0 ? -1 : i === last ? 1 : 0;
       const y = groundHeight(...point) + lift;
-      const left = builder.vertex(point, y, [tz + tx * cap, -tx + tz * cap], along[i]);
-      const right = builder.vertex(point, y, [-tz + tx * cap, tx + tz * cap], along[i]);
+      const left = builder.vertex(point, y, [tz + tx * cap, -tx + tz * cap], along[i], -1);
+      const right = builder.vertex(point, y, [-tz + tx * cap, tx + tz * cap], along[i], 1);
       if (i === 0) return;
       builder.triangle(left - 2, right - 2, left);
       builder.triangle(left, right - 2, right);
@@ -560,50 +566,124 @@ function createHubDots(): THREE.BufferGeometry {
     const [lat, lng] = ROUTE_NODES[hub];
     const center = latLonToXZ(lat, lng);
     const y = groundHeight(...center) + LIFT.rail;
-    const middle = builder.vertex(center, y, [0, 0]);
+    const middle = builder.vertex(center, y, [0, 0], 0, 0);
     const rim = Array.from({ length: SEGMENTS }, (_, i) => {
       const angle = (i / SEGMENTS) * Math.PI * 2;
-      return builder.vertex(center, y, [Math.cos(angle), Math.sin(angle)]);
+      return builder.vertex(center, y, [Math.cos(angle), Math.sin(angle)], 0, 1);
     });
     rim.forEach((vertex, i) => builder.triangle(middle, rim[(i + 1) % SEGMENTS], vertex));
   }
   return builder.build();
 }
 
+type StripStyle = 'casing' | 'highway' | 'rail' | 'tunnel' | 'hub';
+
+/** Shared animated uniforms for highway lanes, railway sleepers, night glow, and weather sheen. */
+const networkUniforms = {
+  uNetTime: { value: 0 },
+  uNetNight: { value: 0 },
+  uNetWet: { value: 0 },
+  uNetSnow: { value: 0 },
+};
+
 /**
- * Unlit, so the map colors stay the same on every slope. `width` is relative; `layer` stacks casings,
- * fills and hubs without flicker.
+ * Miniature-diorama road & rail ribbons. Width adapts to camera distance, while the fragment
+ * shader draws lane dividers, railway sleepers & dual rails, wet sheen, frost, and night flow.
  */
-function stripMaterial(width: number, layer: number, dashed = false): THREE.MeshBasicMaterial {
+function stripMaterial(
+  width: number,
+  layer: number,
+  style: StripStyle = 'casing',
+  dashed = false,
+): THREE.MeshBasicMaterial {
   const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, toneMapped: false });
   material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, networkUniforms);
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute vec3 aSide;\nattribute float aAlong;\nvarying float vAlong;\nvarying float vEye;',
+        '#include <common>\nattribute vec3 aSide;\nattribute float aAlong;\nattribute float aAcross;\nvarying float vAlong;\nvarying float vAcross;\nvarying float vEye;',
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         float eyeDistance = distance(cameraPosition, position);
-        transformed += aSide * clamp(eyeDistance * 0.002, 0.011, 0.3) * ${(width / 2).toFixed(3)};
+        transformed += aSide * clamp(eyeDistance * 0.0021, 0.012, 0.31) * ${(width / 2).toFixed(3)};
         // The depth buffer gets coarser with the square of the distance, so the layers spread apart.
         float layerGap = max(0.0012, eyeDistance * (0.00012 + eyeDistance * 0.0000012));
         transformed.y += ${layer.toFixed(1)} * layerGap + eyeDistance * eyeDistance * 0.0000025;
         vAlong = aAlong;
+        vAcross = aAcross;
         vEye = eyeDistance;`,
       );
-    if (!dashed) return;
+
+    let fragDetail = '';
+    if (style === 'highway') {
+      fragDetail = `
+        float edgeDist = abs(vAcross);
+        // Subtle crowned asphalt depth: slightly brighter center, shaded shoulders.
+        float crown = 1.0 - smoothstep(0.55, 1.0, edgeDist) * 0.16;
+        diffuseColor.rgb *= crown;
+        // Distance-adaptive center dashed lane markings (clean from street zoom to regional view).
+        float laneStep = 0.085 * exp2(max(0.0, ceil(log2(max(vEye, 1.0) / 8.0))));
+        float laneFade = 1.0 - smoothstep(42.0, 92.0, vEye);
+        float centerMask = 1.0 - smoothstep(0.05, 0.14, edgeDist);
+        float dashMask = step(0.42, fract(vAlong / laneStep));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.98, 0.90), centerMask * dashMask * 0.78 * laneFade);
+        // Nighttime warm expressway illumination & gentle moving traffic stream.
+        float traffic = smoothstep(0.84, 0.99, sin(vAlong * 10.0 - uNetTime * 2.2) * 0.5 + 0.5);
+        diffuseColor.rgb += vec3(1.0, 0.78, 0.38) * (0.14 + traffic * 0.24) * (1.0 - edgeDist * 0.5) * uNetNight;
+        // Wet rain specular reflection & winter snow frost dusting.
+        float wetSheen = (1.0 - smoothstep(0.0, 0.75, edgeDist)) * (0.12 + 0.08 * sin(vAlong * 18.0 + uNetTime * 1.4));
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.78 + vec3(0.32, 0.42, 0.55) * wetSheen, uNetWet * 0.75);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.93, 0.98), smoothstep(0.45, 0.95, edgeDist) * uNetSnow * 0.65);
+      `;
+    } else if (style === 'rail') {
+      fragDetail = `
+        float railAcross = abs(vAcross);
+        float tieStep = 0.045 * exp2(max(0.0, ceil(log2(max(vEye, 1.0) / 6.0))));
+        float detailFade = 1.0 - smoothstep(48.0, 105.0, vEye);
+        // Alternating railway sleepers/ties across the bed + crisp dual metallic steel rails.
+        float sleeper = step(0.48, fract(vAlong / tieStep));
+        diffuseColor.rgb = mix(diffuseColor.rgb * 0.76, diffuseColor.rgb * 1.18, sleeper * detailFade);
+        float dualRail = 1.0 - smoothstep(0.06, 0.17, abs(railAcross - 0.54));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.98, 1.0), dualRail * 0.85 * detailFade);
+        // High-speed electric rail shimmer at night.
+        float railPulse = smoothstep(0.82, 0.99, sin(vAlong * 8.0 - uNetTime * 3.1) * 0.5 + 0.5);
+        diffuseColor.rgb += vec3(0.35, 0.82, 1.0) * (0.12 + railPulse * 0.28) * uNetNight;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.94, 1.0), uNetSnow * 0.35);
+      `;
+    } else if (style === 'tunnel') {
+      fragDetail = `
+        diffuseColor.rgb += vec3(0.25, 0.78, 1.0) * 0.18 * uNetNight;
+      `;
+    } else if (style === 'hub') {
+      fragDetail = `
+        float r = abs(vAcross);
+        // Crisp station plaza core with inner ring and soft night station glow.
+        float core = 1.0 - smoothstep(0.26, 0.42, r);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.46, 0.82), core * 0.72);
+        diffuseColor.rgb += vec3(0.95, 0.86, 0.58) * (1.0 - r * 0.5) * 0.22 * uNetNight;
+      `;
+    }
+
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vAlong;\nvarying float vEye;')
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying float vAlong;\nvarying float vAcross;\nvarying float vEye;\nuniform float uNetTime;\nuniform float uNetNight;\nuniform float uNetWet;\nuniform float uNetSnow;',
+      )
       .replace(
         '#include <clipping_planes_fragment>',
-        // Dashes double in length whenever they would get too fine to tell apart.
-        `float dash = 0.06 * exp2(max(0.0, ceil(log2(vEye / 10.0))));
-        if (fract(vAlong / dash) > 0.6) discard;`,
-      );
+        dashed
+          ? `// Dashes double in length whenever they would get too fine to tell apart.
+          float dash = 0.06 * exp2(max(0.0, ceil(log2(max(vEye, 1.0) / 10.0))));
+          if (fract(vAlong / dash) > 0.6) discard;
+          #include <clipping_planes_fragment>`
+          : '#include <clipping_planes_fragment>',
+      )
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${fragDetail}`);
   };
-  material.customProgramCacheKey = () => `strip-${width}-${layer}-${dashed}`;
+  material.customProgramCacheKey = () => `strip-${width}-${layer}-${style}-${dashed}`;
   return material;
 }
 
@@ -616,28 +696,49 @@ const HUB_DOTS = createHubDots();
 
 type StripColors = Record<TimeOfDay, string>;
 
-const HIGHWAY_CASING: StripColors = { day: '#f59e0b', sunset: '#e88a10', night: '#94601c' };
-const HIGHWAY_FILL: StripColors = { day: '#fbbf24', sunset: '#fbbf45', night: '#e3aa56' };
-const RAIL_CASING: StripColors = { day: '#2563eb', sunset: '#2f5fd6', night: '#2a4fb4' };
-const RAIL_FILL: StripColors = { day: '#38bdf8', sunset: '#5cc3f0', night: '#62b2ec' };
-const HUB_CASING: StripColors = { day: '#475569', sunset: '#4b4a5e', night: '#1e293b' };
-const HUB_FILL: StripColors = { day: '#ffffff', sunset: '#fff7ed', night: '#dbe5f3' };
+const HIGHWAY_CASING: StripColors = { day: '#b45309', sunset: '#9a3412', night: '#451a03' };
+const HIGHWAY_FILL: StripColors = { day: '#f59e0b', sunset: '#f59e2d', night: '#8f5f1e' };
+const RAIL_CASING: StripColors = { day: '#1e40af', sunset: '#1d4ed8', night: '#172554' };
+const RAIL_FILL: StripColors = { day: '#38bdf8', sunset: '#5cc3f0', night: '#3b82f6' };
+const HUB_CASING: StripColors = { day: '#334155', sunset: '#475569', night: '#0f172a' };
+const HUB_FILL: StripColors = { day: '#ffffff', sunset: '#fff7ed', night: '#e2e8f0' };
 
 const NETWORK: { geometry: THREE.BufferGeometry; material: THREE.MeshBasicMaterial; colors: StripColors }[] = [
-  { geometry: HIGHWAY_STRIPS, material: stripMaterial(1.7, 0), colors: HIGHWAY_CASING },
-  { geometry: HIGHWAY_STRIPS, material: stripMaterial(1.05, 1), colors: HIGHWAY_FILL },
-  { geometry: RAIL_STRIPS, material: stripMaterial(1.4, 2), colors: RAIL_CASING },
-  { geometry: RAIL_STRIPS, material: stripMaterial(0.65, 3), colors: RAIL_FILL },
-  { geometry: TUNNEL_STRIPS, material: stripMaterial(1.4, 2, true), colors: RAIL_CASING },
-  { geometry: TUNNEL_STRIPS, material: stripMaterial(0.65, 3, true), colors: RAIL_FILL },
-  { geometry: HUB_DOTS, material: stripMaterial(3.1, 4), colors: HUB_CASING },
-  { geometry: HUB_DOTS, material: stripMaterial(2, 5), colors: HUB_FILL },
+  { geometry: HIGHWAY_STRIPS, material: stripMaterial(1.85, 0, 'casing'), colors: HIGHWAY_CASING },
+  { geometry: HIGHWAY_STRIPS, material: stripMaterial(1.22, 1, 'highway'), colors: HIGHWAY_FILL },
+  { geometry: RAIL_STRIPS, material: stripMaterial(1.55, 2, 'casing'), colors: RAIL_CASING },
+  { geometry: RAIL_STRIPS, material: stripMaterial(0.82, 3, 'rail'), colors: RAIL_FILL },
+  { geometry: TUNNEL_STRIPS, material: stripMaterial(1.45, 2, 'casing', true), colors: RAIL_CASING },
+  { geometry: TUNNEL_STRIPS, material: stripMaterial(0.72, 3, 'tunnel', true), colors: RAIL_FILL },
+  { geometry: HUB_DOTS, material: stripMaterial(3.2, 4, 'casing'), colors: HUB_CASING },
+  { geometry: HUB_DOTS, material: stripMaterial(2.2, 5, 'hub'), colors: HUB_FILL },
 ];
 
-function Network({ timeOfDay }: { timeOfDay: TimeOfDay }) {
+function Network({
+  timeOfDay,
+  activeWeather,
+  lit,
+}: {
+  timeOfDay: TimeOfDay;
+  activeWeather?: WeatherCondition | null;
+  lit: boolean;
+}) {
   useLayoutEffect(() => {
     NETWORK.forEach(({ material, colors }) => material.color.set(colors[timeOfDay]));
-  }, [timeOfDay]);
+    networkUniforms.uNetNight.value = timeOfDay === 'night' ? 1 : timeOfDay === 'sunset' ? 0.45 : 0;
+    networkUniforms.uNetWet.value =
+      activeWeather === 'rain' || activeWeather === 'heavy_rain' || activeWeather === 'thunder'
+        ? 1
+        : activeWeather === 'sleet'
+          ? 0.6
+          : 0;
+    networkUniforms.uNetSnow.value =
+      activeWeather === 'snow' ? 1 : activeWeather === 'sleet' ? 0.55 : 0;
+  }, [timeOfDay, activeWeather]);
+
+  useFrame(({ clock }) => {
+    networkUniforms.uNetTime.value = clock.elapsedTime;
+  });
 
   return (
     <>
@@ -645,18 +746,22 @@ function Network({ timeOfDay }: { timeOfDay: TimeOfDay }) {
         <mesh key={index} geometry={geometry} material={material} />
       ))}
       <mesh geometry={BRIDGES} material={SOLID_MATERIAL} castShadow receiveShadow />
+      {BRIDGE_LAMPS && <mesh geometry={BRIDGE_LAMPS} material={lampMaterial(lit)} />}
     </>
   );
 }
 
-/** Suspension bridges over the straits, and plain decks wherever another line cuts across a bay. */
-function createBridges(): THREE.BufferGeometry {
+/** Suspension bridges over the straits, plain decks over bays, plus warm pylon/deck lamps. */
+function createBridges(): { solid: THREE.BufferGeometry; lamps: THREE.BufferGeometry | null } {
   const parts: Part[] = [];
+  const lampParts: Part[] = [];
   for (const { line, isBridge, isTunnel } of CORRIDORS) {
     if (isTunnel) continue;
     if (isBridge) {
       // Airport islands bring their own ground, so the deck ends at their shore.
-      parts.push(...createBridge(line.filter((point) => landmarkClearance(...point) > 0), true));
+      const built = createBridge(line.filter((point) => landmarkClearance(...point) > 0), true);
+      parts.push(...built.solid);
+      lampParts.push(...built.lamps);
       continue;
     }
     let run: Ground[] = [];
@@ -668,17 +773,23 @@ function createBridges(): THREE.BufferGeometry {
       if (run.length > 2) {
         // One extra point on each side lands the deck on both shores.
         const first = line.indexOf(run[0]);
-        parts.push(...createBridge(line.slice(Math.max(0, first - 1), first + run.length + 1), false));
+        const built = createBridge(line.slice(Math.max(0, first - 1), first + run.length + 1), false);
+        parts.push(...built.solid);
+        lampParts.push(...built.lamps);
       }
       run = [];
     });
   }
-  return buildModel(parts);
+  return {
+    solid: buildModel(parts),
+    lamps: lampParts.length > 0 ? buildModel(lampParts) : null,
+  };
 }
 
-function createBridge(span: Ground[], suspended: boolean): Part[] {
+function createBridge(span: Ground[], suspended: boolean): { solid: Part[]; lamps: Part[] } {
   const parts: Part[] = [];
-  if (span.length < 2) return parts;
+  const lamps: Part[] = [];
+  if (span.length < 2) return { solid: parts, lamps };
   /** Bottom of the deck, whose top lies just below the ribbon of the road. */
   const deck = (point: Ground) => groundHeight(...point) + LIFT.highway - 0.018;
   span.forEach((point, i) => {
@@ -695,7 +806,7 @@ function createBridge(span: Ground[], suspended: boolean): Part[] {
       parts.push(cylinder('#c3ccd6', [0.008, 0.011, deck(point) + 0.1], bx, -0.1, bz, 8));
     }
   });
-  if (!suspended) return parts;
+  if (!suspended) return { solid: parts, lamps };
 
   const along = travelled(span);
   const length = along[along.length - 1];
@@ -725,21 +836,30 @@ function createBridge(span: Ground[], suspended: boolean): Part[] {
   };
   const SEGMENTS = 22;
   for (const side of [1, -1]) {
-    for (const t of [0.27, 0.73]) parts.push(rod('#f4f7fa', at(t, side, -0.1), at(t, side, level(t) + towerHeight), 0.006));
+    for (const t of [0.27, 0.73]) {
+      const pylonTop = level(t) + towerHeight;
+      parts.push(rod('#f4f7fa', at(t, side, -0.1), at(t, side, pylonTop), 0.006));
+      const [lx, ly, lz] = at(t, side, pylonTop + 0.006);
+      lamps.push(ball('#ffdfa0', 0.009, lx, ly, lz));
+    }
     for (let i = 0; i < SEGMENTS; i++) {
       const [t0, t1] = [i / SEGMENTS, (i + 1) / SEGMENTS];
       parts.push(rod('#5e9fd0', at(t0, side, cable(t0)), at(t1, side, cable(t1)), 0.0024));
       if (i > 0) parts.push(rod('#a9c9e2', at(t0, side, level(t0)), at(t0, side, cable(t0) + 0.001), 0.001));
+      if (i % 4 === 2) {
+        const [dx, dy, dz] = at(t0, side, level(t0) + 0.008);
+        lamps.push(ball('#ffe8b5', 0.0065, dx, dy, dz));
+      }
     }
   }
   for (const t of [0.27, 0.73]) {
     const top = level(t) + towerHeight - 0.01;
     parts.push(rod('#f4f7fa', at(t, 1, top), at(t, -1, top), 0.005));
   }
-  return parts;
+  return { solid: parts, lamps };
 }
 
-const BRIDGES = createBridges();
+const { solid: BRIDGES, lamps: BRIDGE_LAMPS } = createBridges();
 
 /* -------------------------------------------------------------------------------------------------
  * Rivers and lakes
@@ -1137,8 +1257,7 @@ const BEAM_STRENGTH: Record<TimeOfDay, number> = { day: 0, sunset: 0.75, night: 
 
 const lighthouseObject = new THREE.Object3D();
 
-function Lighthouses({ timeOfDay }: { timeOfDay: TimeOfDay }) {
-  const lit = timeOfDay !== 'day';
+function Lighthouses({ timeOfDay, lit }: { timeOfDay: TimeOfDay; lit: boolean }) {
   const towers = useRef<(THREE.InstancedMesh | null)[]>([]);
   const lanterns = useRef<THREE.InstancedMesh>(null);
   const beams = useRef<THREE.InstancedMesh>(null);
@@ -1168,7 +1287,8 @@ function Lighthouses({ timeOfDay }: { timeOfDay: TimeOfDay }) {
     for (const mesh of [lanterns.current, beams.current]) if (mesh) mesh.instanceMatrix.needsUpdate = true;
     // Squeezed into a few pixels, the beams would glare on the overview.
     const zoomedOut = THREE.MathUtils.smoothstep(camera.position.y, near, far);
-    BEAM_MATERIAL.color.setScalar(BEAM_STRENGTH[timeOfDay] * THREE.MathUtils.lerp(1, 0.4, zoomedOut));
+    const strength = lit ? Math.max(BEAM_STRENGTH[timeOfDay], 0.65) : 0;
+    BEAM_MATERIAL.color.setScalar(strength * THREE.MathUtils.lerp(1, 0.4, zoomedOut));
   });
 
   return (
@@ -1978,15 +2098,47 @@ INLAND_WATER_MATERIAL.onBeforeCompile = (shader) => {
     );
 };
 
-function InlandWater({ timeOfDay }: { timeOfDay: TimeOfDay }) {
+function getWaterWeatherTint(weather?: WeatherCondition | null): {
+  tint: string;
+  mix: number;
+  sheenScale: number;
+} {
+  switch (weather) {
+    case 'thunder':
+      return { tint: '#33485c', mix: 0.52, sheenScale: 0.35 };
+    case 'heavy_rain':
+      return { tint: '#435b70', mix: 0.45, sheenScale: 0.4 };
+    case 'rain':
+      return { tint: '#547287', mix: 0.32, sheenScale: 0.55 };
+    case 'fog':
+      return { tint: '#8ca6b5', mix: 0.38, sheenScale: 0.45 };
+    case 'snow':
+    case 'sleet':
+      return { tint: '#9ab6cc', mix: 0.35, sheenScale: 0.6 };
+    case 'cloudy':
+      return { tint: '#638094', mix: 0.2, sheenScale: 0.72 };
+    default:
+      return { tint: '#ffffff', mix: 0, sheenScale: 1 };
+  }
+}
+
+function InlandWater({
+  timeOfDay,
+  activeWeather,
+}: {
+  timeOfDay: TimeOfDay;
+  activeWeather?: WeatherCondition | null;
+}) {
   useLayoutEffect(() => {
     const { deep, shallow, bank, glint, glow } = INLAND_WATER_LOOK[timeOfDay];
-    INLAND_WATER_MATERIAL.color.set(deep);
-    INLAND_WATER_MATERIAL.emissive.set(deep).multiplyScalar(glow);
-    inlandUniforms.uShallow.value.set(shallow);
+    const { tint: weatherTint, mix, sheenScale } = getWaterWeatherTint(activeWeather);
+    const tintColor = new THREE.Color(weatherTint);
+    INLAND_WATER_MATERIAL.color.set(deep).lerp(tintColor, mix);
+    INLAND_WATER_MATERIAL.emissive.set(deep).lerp(tintColor, mix).multiplyScalar(glow * sheenScale);
+    inlandUniforms.uShallow.value.set(shallow).lerp(tintColor, mix * 0.8);
     inlandUniforms.uBank.value.set(bank);
-    inlandUniforms.uGlint.value.set(glint);
-  }, [timeOfDay]);
+    inlandUniforms.uGlint.value.set(glint).multiplyScalar(sheenScale);
+  }, [timeOfDay, activeWeather]);
 
   return <mesh geometry={INLAND_WATER} material={INLAND_WATER_MATERIAL} receiveShadow />;
 }
@@ -2007,23 +2159,31 @@ const SPARKLES: { x: number; z: number; phase: number; size: number }[] = (() =>
 
 const SPARKLE_GEOMETRY = new THREE.CircleGeometry(1, 10).rotateX(-Math.PI / 2);
 
-function Ocean({ timeOfDay }: { timeOfDay: TimeOfDay }) {
+function Ocean({
+  timeOfDay,
+  activeWeather,
+}: {
+  timeOfDay: TimeOfDay;
+  activeWeather?: WeatherCondition | null;
+}) {
   const look = OCEAN_LOOK[timeOfDay];
   const surface = useRef<THREE.Mesh>(null);
   const sparkles = useRef<THREE.InstancedMesh>(null);
   const matrix = useRef(new THREE.Matrix4());
+  const { tint: weatherTint, mix, sheenScale } = getWaterWeatherTint(activeWeather);
 
   useLayoutEffect(() => {
-    OCEAN_MATERIAL.color.set(look.deep).multiplyScalar(0.72);
+    const tintColor = new THREE.Color(weatherTint);
+    OCEAN_MATERIAL.color.set(look.deep).lerp(tintColor, mix).multiplyScalar(0.72);
     // A little self-illumination keeps the clouds' shadows on the water soft.
-    OCEAN_MATERIAL.emissive.set(look.deep).multiplyScalar(look.glow);
-    oceanUniforms.uShallow.value.set(look.shallow).multiplyScalar(0.85);
-    oceanUniforms.uFoam.value = look.foam;
-    oceanUniforms.uGlint.value.set(look.glint).multiplyScalar(look.shimmer);
+    OCEAN_MATERIAL.emissive.set(look.deep).lerp(tintColor, mix).multiplyScalar(look.glow * sheenScale);
+    oceanUniforms.uShallow.value.set(look.shallow).lerp(tintColor, mix * 0.75).multiplyScalar(0.85);
+    oceanUniforms.uFoam.value = look.foam * (activeWeather === 'thunder' || activeWeather === 'heavy_rain' ? 1.35 : 1);
+    oceanUniforms.uGlint.value.set(look.glint).multiplyScalar(look.shimmer * sheenScale);
     oceanUniforms.uGrid.value.set(look.grid);
-    oceanUniforms.uGridOpacity.value = look.gridOpacity;
-    oceanUniforms.uSheen.value = look.sheen;
-  }, [look]);
+    oceanUniforms.uGridOpacity.value = look.gridOpacity * sheenScale;
+    oceanUniforms.uSheen.value = look.sheen * sheenScale;
+  }, [look, weatherTint, mix, sheenScale, activeWeather]);
 
   useFrame(({ clock, camera }) => {
     const time = clock.elapsedTime;
@@ -2338,27 +2498,27 @@ function mapLabel(
 
 /** In order of importance: the first ones get the best spots. */
 const MAP_LABELS: MapLabel[] = [
-  mapLabel('korea', { ko: '대한민국', ja: '大韓民国' }, 'country', 1, [36.62, 128.2]),
+  mapLabel('korea', { ko: '대한민국', en: 'SOUTH KOREA', ja: '大韓民国' }, 'country', 1, [36.62, 128.2]),
   mapLabel('japan', 'map.japan', 'country', 1, [37.25, 139.87]),
 
   mapLabel('dokdo', 'map.dokdo', 'territory', 1, [37.2422, 131.8644]),
   mapLabel('ulleungdo', 'map.ulleungdo', 'territory', 1, [37.506, 130.857], 'top'),
   mapLabel('baengnyeongdo', 'map.baengnyeongdo', 'territory', 1, [37.968, 124.663], 'left'),
-  mapLabel('jeju', { ko: '제주도', ja: '済州島' }, 'territory', 1, [33.38, 126.55], 'top'),
+  mapLabel('jeju', { ko: '제주도', en: 'Jeju Island', ja: '済州島' }, 'territory', 1, [33.38, 126.55], 'top'),
   mapLabel('marado', 'map.marado', 'territory', 1, [33.116, 126.268], 'bottom'),
   mapLabel('tsushima', 'map.tsushima', 'territory', 1, [34.42, 129.33], 'left'),
   mapLabel('okinawa', 'map.okinawa', 'territory', 1, [26.45, 127.95]),
   mapLabel('miyako-ishigaki', 'map.miyakoIshigaki', 'territory', 1, [24.55, 124.75], 'top'),
   mapLabel('sado', 'map.sado', 'territory', 1, [38.04, 138.37], 'left'),
 
-  mapLabel('seoul', { ko: '서울', ja: 'ソウル' }, 'city', 1, [37.5665, 126.978]),
+  mapLabel('seoul', { ko: '서울', en: 'Seoul', ja: 'ソウル' }, 'city', 1, [37.5665, 126.978]),
   mapLabel('busan', 'map.busan', 'city', 1, [35.18, 129.07]),
   mapLabel('fukuoka', 'map.fukuoka', 'city', 1, [33.5897, 130.4207], 'left'),
-  mapLabel('osaka', { ko: '오사카', ja: '大阪' }, 'city', 1, [34.7335, 135.5002]),
+  mapLabel('osaka', { ko: '오사카', en: 'Osaka', ja: '大阪' }, 'city', 1, [34.7335, 135.5002]),
   mapLabel('awaji', 'map.awaji', 'territory', 1, [34.42, 134.86], 'bottom'),
-  mapLabel('tokyo', { ko: '도쿄', ja: '東京' }, 'city', 1, [35.6812, 139.7671]),
-  mapLabel('sapporo', { ko: '삿포로', ja: '札幌' }, 'city', 1, [43.0687, 141.3508]),
-  mapLabel('naha', { ko: '나하', ja: '那覇' }, 'city', 1, [26.215, 127.6862], 'left'),
+  mapLabel('tokyo', { ko: '도쿄', en: 'Tokyo', ja: '東京' }, 'city', 1, [35.6812, 139.7671]),
+  mapLabel('sapporo', { ko: '삿포로', en: 'Sapporo', ja: '札幌' }, 'city', 1, [43.0687, 141.3508]),
+  mapLabel('naha', { ko: '나하', en: 'Naha', ja: '那覇' }, 'city', 1, [26.215, 127.6862], 'left'),
 
   mapLabel('incheon', 'map.incheon', 'city', 2, [37.456, 126.705], 'left'),
   mapLabel('gangneung', 'map.gangneung', 'city', 2, [37.7645, 128.899]),
@@ -2370,11 +2530,11 @@ const MAP_LABELS: MapLabel[] = [
   mapLabel('yeosu', 'map.yeosu', 'city', 2, [34.76, 127.67], 'bottom'),
   mapLabel('nagasaki', 'map.nagasaki', 'city', 2, [32.75, 129.88], 'left'),
   mapLabel('kumamoto', 'map.kumamoto', 'city', 2, [32.7904, 130.6889]),
-  mapLabel('beppu', { ko: '벳푸', ja: '別府' }, 'city', 2, [33.2794, 131.5002]),
+  mapLabel('beppu', { ko: '벳푸', en: 'Beppu', ja: '別府' }, 'city', 2, [33.2794, 131.5002]),
   mapLabel('kagoshima', 'map.kagoshima', 'city', 2, [31.6, 130.55]),
   mapLabel('hiroshima', 'map.hiroshima', 'city', 2, [34.3978, 132.4752], 'top'),
   mapLabel('shikoku', 'map.shikoku', 'territory', 2, [33.72, 133.5], 'bottom'),
-  mapLabel('kyoto', { ko: '교토', ja: '京都' }, 'city', 2, [34.9858, 135.7588], 'top'),
+  mapLabel('kyoto', { ko: '교토', en: 'Kyoto', ja: '京都' }, 'city', 2, [34.9858, 135.7588], 'top'),
   mapLabel('nagoya', 'map.nagoya', 'city', 2, [35.1709, 136.8815]),
   mapLabel('kanazawa', 'map.kanazawa', 'city', 2, [36.56, 136.65], 'left'),
   mapLabel('sendai', 'map.sendai', 'city', 2, [38.2602, 140.8824]),
@@ -2576,8 +2736,19 @@ const DRAG_TOLERANCE = 6;
 
 const roundCoord = (value: number) => Number(value.toFixed(3));
 
-export function DioramaWorld({ timeOfDay, locale, showLabels = true, pickMode, onPickLocation }: DioramaWorldProps) {
-  const lit = timeOfDay !== 'day';
+export function DioramaWorld({
+  timeOfDay,
+  activeWeather = null,
+  locale,
+  showLabels = true,
+  pickMode,
+  onPickLocation,
+}: DioramaWorldProps) {
+  const lit =
+    timeOfDay !== 'day' ||
+    activeWeather === 'fog' ||
+    activeWeather === 'heavy_rain' ||
+    activeWeather === 'thunder';
 
   useEffect(() => {
     if (!pickMode) return;
@@ -2610,11 +2781,11 @@ export function DioramaWorld({ timeOfDay, locale, showLabels = true, pickMode, o
 
   return (
     <group>
-      <Ocean timeOfDay={timeOfDay} />
+      <Ocean timeOfDay={timeOfDay} activeWeather={activeWeather} />
       {VOYAGES.map((voyage, index) => (
         <Ship key={index} {...voyage} lit={lit} />
       ))}
-      <Lighthouses timeOfDay={timeOfDay} />
+      <Lighthouses timeOfDay={timeOfDay} lit={lit} />
 
       <group {...pickHandlers}>
         <mesh geometry={LAND_GEOMETRY} material={LAND_MATERIAL} castShadow receiveShadow />
@@ -2642,8 +2813,8 @@ export function DioramaWorld({ timeOfDay, locale, showLabels = true, pickMode, o
         decay={1.6}
       />
 
-      <InlandWater timeOfDay={timeOfDay} />
-      <Network timeOfDay={timeOfDay} />
+      <InlandWater timeOfDay={timeOfDay} activeWeather={activeWeather} />
+      <Network timeOfDay={timeOfDay} activeWeather={activeWeather} lit={lit} />
 
       {TREE_GROUPS.map(({ geometry, items, shades }, index) => (
         <Scatter key={index} geometry={geometry} items={items} material={TREE_MATERIAL} shades={shades} />

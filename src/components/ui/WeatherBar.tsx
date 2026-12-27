@@ -1,7 +1,12 @@
 import { Pause, Play, RefreshCw, X } from 'lucide-react';
 import { useLocale } from '../../i18n/LocaleContext';
 import type { Locale } from '../../types/trip';
-import { getZoneWeatherAtHour, WEATHER_META, WEATHER_ZONES } from '../../utils/weather';
+import {
+  getZoneWeatherAtHour,
+  localizedZoneName,
+  WEATHER_META,
+  WEATHER_ZONES,
+} from '../../utils/weather';
 import type {
   RegionalWeatherSnapshot,
   WeatherCondition,
@@ -41,22 +46,25 @@ const MANUAL_CONDITIONS = ['clear', 'cloudy', 'fog', 'rain', 'thunder', 'snow'] 
 
 /** The forecasts of these zones are for their main city, which is also the more familiar name. */
 const CITY_NAMES: Partial<Record<WeatherZoneId, Record<Locale, string>>> = {
-  kanto: { ko: '도쿄', ja: '東京' },
-  hokkaido: { ko: '삿포로', ja: '札幌' },
+  kanto: { ko: '도쿄', en: 'Tokyo', ja: '東京' },
+  hokkaido: { ko: '삿포로', en: 'Sapporo', ja: '札幌' },
 };
 
-const ZONES_LABEL: Record<Locale, string> = { ko: '날씨 지역', ja: '天気の地域' };
-const HOUR_LABEL: Record<Locale, string> = { ko: '예보 시각', ja: '予報時刻' };
+const ZONES_LABEL: Record<Locale, string> = { ko: '날씨 지역', en: 'Weather zones', ja: '天気の地域' };
+const HOUR_LABEL: Record<Locale, string> = { ko: '예보 시각', en: 'Forecast hour', ja: '予報時刻' };
 const ZONE_UNAVAILABLE: Record<Locale, string> = {
   ko: '이 지역의 예보를 불러오지 못했어요.',
+  en: 'Could not load forecast for this region.',
   ja: 'この地域の予報を取得できませんでした。',
 };
 const OFF_HINT: Record<Locale, string> = {
   ko: '실시간 예보나 날씨 체험을 켜면 3D 지도에 비·눈·안개가 나타나요.',
+  en: 'Enable Live Hourly or Preview FX to see rain, snow, and fog on the 3D map.',
   ja: '1時間予報か天気テストをオンにすると、3D地図に雨・雪・霧が現れます。',
 };
 const MANUAL_HINT: Record<Locale, string> = {
   ko: '고른 날씨를 3D 지도에서 바로 미리 보여 드려요. 실제 예보가 아니에요.',
+  en: 'Previews your chosen weather directly on the 3D diorama (not a live forecast).',
   ja: '選んだ天気を3D地図でプレビューします。実際の予報ではありません。',
 };
 
@@ -138,7 +146,7 @@ export function WeatherBar(props: WeatherBarProps) {
                   type="button"
                   aria-pressed={manualWeather === condition}
                   onClick={() => onChangeManualWeather(condition)}
-                  className={`flex min-h-11 items-center justify-center gap-1 rounded-2xl border px-1 text-sm font-bold whitespace-nowrap transition-colors ${FOCUS_RING} ${
+                  className={`flex min-h-11 items-center justify-center gap-1 rounded-2xl border px-1.5 text-xs font-bold whitespace-nowrap transition-colors ${FOCUS_RING} ${
                     manualWeather === condition
                       ? 'border-sky-700 bg-sky-700 text-white shadow-md'
                       : ACTION_IDLE
@@ -210,19 +218,19 @@ function LiveForecast({
       {weatherSnapshot && (
         <>
           <div role="group" aria-label={ZONES_LABEL[locale]} className="grid grid-cols-4 gap-1">
-            {WEATHER_ZONES.map(({ id, nameKo, nameJa }) => (
+            {WEATHER_ZONES.map((zone) => (
               <button
-                key={id}
+                key={zone.id}
                 type="button"
-                aria-pressed={focusedZoneId === id}
-                onClick={() => onSelectZone(id)}
+                aria-pressed={focusedZoneId === zone.id}
+                onClick={() => onSelectZone(zone.id)}
                 className={`min-h-8 rounded-full px-1 text-xs font-bold whitespace-nowrap transition-colors ${FOCUS_RING} ${
-                  focusedZoneId === id
+                  focusedZoneId === zone.id
                     ? 'bg-sky-700 text-white'
                     : 'bg-slate-200/60 text-slate-700 hover:bg-slate-300/60 hover:text-slate-950'
                 }`}
               >
-                {CITY_NAMES[id]?.[locale] ?? (locale === 'ja' ? nameJa : nameKo)}
+                {CITY_NAMES[zone.id]?.[locale] ?? localizedZoneName(zone, locale)}
               </button>
             ))}
           </div>

@@ -29,6 +29,12 @@ const SEO_META: Record<Locale, { title: string; description: string; ogLocale: s
       '대한민국과 일본 전역의 실제 3D 지형·도로·KTX·신칸센·항공 경로와 1시간 단위 실시간 날씨로 여행 일정을 계획하고, 로그인 없이 짧은 URL로 공유하는 타비오라마.',
     ogLocale: 'ko_KR',
   },
+  en: {
+    title: 'Tabiorama | Japan & Korea 3D Travel Diorama Planner',
+    description:
+      'Plan South Korea & Japan trips on a real 3D diorama with roads, Shinkansen, KTX, flights, hourly live weather FX, budget splitting, and instant short URL sharing—no login required.',
+    ogLocale: 'en_US',
+  },
   ja: {
     title: 'タビオラマ (Tabiorama) | 日韓 3D 旅行ジオラマプランナー',
     description:
@@ -42,15 +48,26 @@ function updateMetaTag(selector: string, content: string) {
   if (el) el.content = content;
 }
 
-/** Reads `?lang=ko|ja` first (for hreflang SEO links), then localStorage, then Korean. */
+function isLocale(value: string | null): value is Locale {
+  return value === 'ko' || value === 'en' || value === 'ja';
+}
+
+/** Reads `?lang=ko|en|ja` first (for hreflang SEO links), then localStorage, then browser language. */
 export function readSavedLocale(): Locale {
   try {
     if (typeof window !== 'undefined') {
       const param = new URLSearchParams(window.location.search).get('lang');
-      if (param === 'ko' || param === 'ja') return param;
+      if (isLocale(param)) return param;
     }
     const saved = localStorage.getItem(LOCALE_STORAGE_KEY);
-    return saved === 'ko' || saved === 'ja' ? saved : DEFAULT_LOCALE;
+    if (isLocale(saved)) return saved;
+    if (typeof navigator !== 'undefined') {
+      const lang = (navigator.language || '').toLowerCase();
+      if (lang.startsWith('ja')) return 'ja';
+      if (lang.startsWith('en')) return 'en';
+      if (lang.startsWith('ko')) return 'ko';
+    }
+    return DEFAULT_LOCALE;
   } catch {
     return DEFAULT_LOCALE;
   }
@@ -77,7 +94,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   }, [locale]);
 
   const toggleLocale = useCallback(
-    () => setLocale((current) => (current === 'ko' ? 'ja' : 'ko')),
+    () => setLocale((current) => (current === 'ko' ? 'en' : current === 'en' ? 'ja' : 'ko')),
     [],
   );
   const t = useCallback<TranslateFn>((key, params) => translate(locale, key, params), [locale]);

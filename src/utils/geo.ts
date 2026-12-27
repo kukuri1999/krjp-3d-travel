@@ -393,7 +393,8 @@ export async function searchKoreaJapanPlaces(
   const cached = getFreshSearches().find(({ key }) => key === cacheKey);
   if (cached) return cached.places;
 
-  const languages = locale === 'ja' ? 'ja,ko,en' : 'ko,ja,en';
+  const languages =
+    locale === 'ja' ? 'ja,en,ko' : locale === 'en' ? 'en,ja,ko' : 'ko,ja,en';
   const url =
     `${GEOCODER_URL}${GEOCODER_URL.includes('?') ? '&' : '?'}` +
     'format=json&limit=6&countrycodes=kr,jp' +

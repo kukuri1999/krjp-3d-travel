@@ -8,11 +8,11 @@
     <title>타비오라마 (Tabiorama) | 한·일 3D 여행 디오라마 플래너 · タビオラマ</title>
     <meta
       name="description"
-      content="대한민국과 일본 전역의 실제 3D 지형·도로·KTX·신칸센·항공 경로로 여행 일정을 계획하고, 로그인 없이 브라우저 저장 및 URL로 공유하는 한·일 3D 여행 디오라마 플래너 (한국어·日本語 지원)."
+      content="대한민국과 일본 전역의 실제 3D 지형·도로·KTX·신칸센·항공 경로와 1시간 단위 실시간 날씨로 여행 일정을 계획하고, 로그인 없이 브라우저 저장 및 짧은 URL로 공유하는 타비오라마 (한국어·English·日本語 지원)."
     />
     <meta
       name="keywords"
-      content="한일 여행 플래너, 일본 여행 일정, 한국 여행 일정, 3D 여행 지도, 디오라마 지도, 규슈 여행, 도쿄 여행, 오사카 교토 여행, 홋카이도 여행, 오키나와 여행, 제주도 여행, 부산 여행, 여행 일정 URL 공유, 日韓旅行プランナー, 日本旅行スケジュール, 韓国旅行, 3D地図"
+      content="타비오라마, Tabiorama, 한일 여행 플래너, 일본 여행 일정, 한국 여행 일정, 3D 여행 지도, 디오라마 지도, 규슈 여행, 도쿄 여행, 오사카 교토 여행, 홋카이도 여행, 오키나와 여행, 제주도 여행, 부산 여행, Japan Korea travel planner, 3D travel map, 日韓旅行プランナー, 日本旅行スケジュール, 韓国旅行, 3D地図"
     />
     <meta name="author" content="Japan ↔ Korea 3D Travel Diorama Planner" />
     <meta
@@ -22,9 +22,10 @@
     <meta name="theme-color" content="#0ea5e9" />
     <meta name="application-name" content="타비오라마 (Tabiorama)" />
 
-    <!-- Canonical & Hreflang (SEO + Bilingual Indexing) -->
+    <!-- Canonical & Hreflang (SEO + Trilingual Indexing) -->
     <link rel="canonical" href="https://go.tabiorama.workers.dev/" />
     <link rel="alternate" hreflang="ko" href="https://go.tabiorama.workers.dev/?lang=ko" />
+    <link rel="alternate" hreflang="en" href="https://go.tabiorama.workers.dev/?lang=en" />
     <link rel="alternate" hreflang="ja" href="https://go.tabiorama.workers.dev/?lang=ja" />
     <link rel="alternate" hreflang="x-default" href="https://go.tabiorama.workers.dev/" />
 
@@ -57,6 +58,7 @@
       content="한국과 일본을 잇는 3D 미니어처 여행 디오라마 지도 미리보기"
     />
     <meta property="og:locale" content="ko_KR" />
+    <meta property="og:locale:alternate" content="en_US" />
     <meta property="og:locale:alternate" content="ja_JP" />
 
     <!-- Twitter / X Card -->
@@ -100,7 +102,7 @@
               "日韓 3D 旅行ジオラマプランナー",
               "Japan Korea 3D Travel Diorama Planner"
             ],
-            "inLanguage": ["ko", "ja"],
+            "inLanguage": ["ko", "en", "ja"],
             "description": "대한민국 전역과 일본 전역의 실제 3D 지형과 도로·철도·항공 경로를 시각화해 여행 일정을 편집하고 URL로 공유하는 무료 웹 플래너"
           },
           {
@@ -113,7 +115,7 @@
             "applicationCategory": "TravelApplication",
             "operatingSystem": "Web Browser (WebGL)",
             "browserRequirements": "Requires JavaScript and WebGL",
-            "inLanguage": ["ko", "ja"],
+            "inLanguage": ["ko", "en", "ja"],
             "isAccessibleForFree": true,
             "offers": {
               "@type": "Offer",
@@ -126,7 +128,7 @@
               "Dedicated Flight Schedule Wizard (14 major KR/JP airports) and Hotel Location Wizard with 3D miniature hotel buildings",
               "9 curated regional representative travel templates across Japan and Korea plus blank custom trip builder",
               "Zero-login browser localStorage persistence, JSON backup, and sharing by short URL (/s/:id, kept for 1 year) or self-contained lz-string URL hash",
-              "Full Korean and Japanese bilingual interface with 1-click Google Maps directions"
+              "Full Korean, English, and Japanese trilingual interface with 1-click Google Maps directions"
             ]
           },
           {
@@ -202,10 +204,14 @@
     <div id="root"></div>
     <noscript>
       <main style="max-width:760px;margin:40px auto;padding:24px;font-family:sans-serif;line-height:1.6;color:#0f172a;background:#fff;border-radius:16px">
-        <h1>한·일 3D 여행 디오라마 플래너 (日韓 3D 旅行ジオラマプランナー)</h1>
+        <h1>타비오라마 (Tabiorama · タビオラマ) — 한·일 3D 여행 디오라마 플래너</h1>
         <p>
           대한민국 전역과 일본 전역의 실제 3D 지형과 도로·철도(KTX·신칸센)·항공 경로로 여행 일정을
           시각화하고, 로그인 없이 브라우저 저장 및 URL로 공유하는 무료 웹 플래너입니다.
+        </p>
+        <p>
+          Plan South Korea &amp; Japan itineraries on a real 3D diorama with roads, KTX, Shinkansen,
+          flights, hourly weather FX, and zero-login short URL sharing.
         </p>
         <p>
           韓国全土と日本全土のリアルな3D地形と道路・新幹線・KTX・航空ルートで旅行スケジュールを作成し、ログイン不要でブラウザ保存・URL共有できる無料プランナーです。

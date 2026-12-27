@@ -1,8 +1,8 @@
 import type { Locale } from '../types/trip';
 
 /*
- * Every piece of UI text, in Korean and Japanese. `{name}` marks a value filled in by `translate`.
- * The Korean dictionary defines the keys, so a missing Japanese entry is a type error.
+ * Every piece of UI text, in Korean, English and Japanese. `{name}` marks a value filled in by
+ * `translate`. The Korean dictionary defines the keys, so a missing entry is a type error.
  */
 
 const KO = {
@@ -15,9 +15,10 @@ const KO = {
   // Language
   'lang.label': '언어',
   'lang.ko': '한국어',
+  'lang.en': 'English',
   'lang.ja': '日本語',
-  'lang.toggle': '日本語',
-  'lang.toggleHint': '일본어로 바꾸기 (日本語に切り替え)',
+  'lang.toggle': 'English',
+  'lang.toggleHint': '언어 전환 (한국어 / English / 日本語)',
 
   // Common actions
   'common.add': '추가',
@@ -617,9 +618,10 @@ const JA: Record<TranslationKey, string> = {
   // Language
   'lang.label': '言語',
   'lang.ko': '한국어',
+  'lang.en': 'English',
   'lang.ja': '日本語',
-  'lang.toggle': '한국어',
-  'lang.toggleHint': '韓国語に切り替え (한국어로 바꾸기)',
+  'lang.toggle': 'English',
+  'lang.toggleHint': '言語を切り替え (한국어 / English / 日本語)',
 
   // Common actions
   'common.add': '追加',
@@ -1211,7 +1213,608 @@ const JA: Record<TranslationKey, string> = {
   'import.text': '内容',
 };
 
-export const TRANSLATIONS: Record<Locale, Record<TranslationKey, string>> = { ko: KO, ja: JA };
+const EN: Record<TranslationKey, string> = {
+  // App
+  'app.title': 'Tabiorama · Japan & Korea 3D Travel Planner',
+  'app.shortTitle': 'KR·JP 3D Travel',
+  'app.mapLabel': 'South Korea & Japan 3D Map',
+  'app.autoSaved': 'Auto-saved',
+
+  // Language
+  'lang.label': 'Language',
+  'lang.ko': '한국어',
+  'lang.en': 'English',
+  'lang.ja': '日本語',
+  'lang.toggle': '日本語',
+  'lang.toggleHint': 'Switch language (한국어 / English / 日本語)',
+
+  // Common actions
+  'common.add': 'Add',
+  'common.apply': 'Apply',
+  'common.back': 'Back',
+  'common.cancel': 'Cancel',
+  'common.close': 'Close',
+  'common.confirm': 'Confirm',
+  'common.delete': 'Delete',
+  'common.edit': 'Edit',
+  'common.no': 'No',
+  'common.optional': 'Optional',
+  'common.required': 'Required',
+  'common.reset': 'Reset',
+  'common.retry': 'Try again',
+  'common.save': 'Save',
+  'common.search': 'Search',
+  'common.yes': 'Yes',
+
+  // Countries and regions
+  'country.korea': 'South Korea',
+  'country.japan': 'Japan',
+  'region.korea_capital': 'Seoul · Capital Area',
+  'region.korea_busan': 'Busan · Gyeongsang',
+  'region.korea_jeju': 'Jeju Island',
+  'region.korea_etc': 'Gangwon · Chungcheong · Jeolla',
+  'region.japan_kyushu': 'Kyushu',
+  'region.japan_kansai': 'Kansai · West Japan',
+  'region.japan_kanto': 'Tokyo · Kanto · Tohoku',
+  'region.japan_chubu': 'Nagoya · Chubu',
+  'region.japan_hokkaido': 'Hokkaido',
+  'region.japan_okinawa': 'Okinawa',
+
+  // Camera presets
+  'camera.all': 'All Regions',
+  'camera.korea': 'All Korea',
+  'camera.seoul': 'Seoul · Incheon',
+  'camera.busan_jeju': 'Busan · Jeju',
+  'camera.kyushu': 'Kyushu',
+  'camera.kansai': 'Osaka · Kyoto',
+  'camera.kanto': 'Tokyo · Mt. Fuji',
+  'camera.hokkaido': 'Hokkaido',
+  'camera.okinawa': 'Okinawa',
+
+  // Transport and categories
+  'transport.car': 'Car',
+  'transport.bus': 'Bus',
+  'transport.flight': 'Flight',
+  'transport.shinkansen': 'Shinkansen · KTX',
+  'transport.train': 'Train · Subway',
+  'transport.walk': 'Walk',
+  'transport.ferry': 'Ferry',
+  'category.move': 'Transit',
+  'category.flight': 'Flight',
+  'category.sightseeing': 'Sightseeing',
+  'category.food': 'Dining',
+  'category.hotel': 'Hotel',
+  'category.onsen': 'Onsen',
+  'category.shopping': 'Shopping',
+
+  // Labels floating over the 3D map
+  'map.korea': 'South Korea',
+  'map.japan': 'Japan',
+  'map.honshu': 'Honshu',
+  'map.seoul': 'Seoul · Incheon',
+  'map.incheon': 'Incheon',
+  'map.gangneung': 'Gangneung',
+  'map.daejeon': 'Daejeon',
+  'map.daegu': 'Daegu',
+  'map.gyeongju': 'Gyeongju',
+  'map.busan': 'Busan',
+  'map.jeonju': 'Jeonju',
+  'map.gwangju': 'Gwangju',
+  'map.yeosu': 'Yeosu',
+  'map.jeju': 'Jeju',
+  'map.marado': 'Marado',
+  'map.baengnyeongdo': 'Baengnyeongdo',
+  'map.ulleungdo': 'Ulleungdo',
+  'map.dokdo': 'Dokdo',
+  'map.tsushima': 'Tsushima',
+  'map.fukuoka': 'Fukuoka',
+  'map.kumamoto': 'Kumamoto',
+  'map.beppu': 'Beppu · Yufuin',
+  'map.nagasaki': 'Nagasaki',
+  'map.kagoshima': 'Kagoshima',
+  'map.hiroshima': 'Hiroshima',
+  'map.shikoku': 'Shikoku',
+  'map.awaji': 'Awaji Island',
+  'map.osaka': 'Osaka · Kyoto',
+  'map.nagoya': 'Nagoya',
+  'map.kanazawa': 'Kanazawa',
+  'map.sado': 'Sado Island',
+  'map.tokyo': 'Tokyo · Mt. Fuji',
+  'map.sendai': 'Sendai',
+  'map.aomori': 'Aomori',
+  'map.hakodate': 'Hakodate',
+  'map.sapporo': 'Sapporo · Hokkaido',
+  'map.okinawa': 'Okinawa',
+  'map.miyakoIshigaki': 'Miyako · Ishigaki',
+
+  // Toolbar
+  'toolbar.regions': 'Jump to region',
+  'toolbar.timeOfDay': 'Time of day',
+  'toolbar.day': 'Day',
+  'toolbar.sunset': 'Sunset',
+  'toolbar.night': 'Night',
+  'toolbar.tourStart': 'Start 3D Tour',
+  'toolbar.tourStartShort': 'Tour',
+  'toolbar.tourPause': 'Pause',
+  'toolbar.tourPauseShort': 'Pause',
+  'toolbar.tourResume': 'Resume Tour',
+  'toolbar.tourResumeShort': 'Resume',
+  'toolbar.templates': 'Templates',
+  'toolbar.templatesShort': 'Templates',
+  'toolbar.share': 'Share URL',
+  'toolbar.labels': 'Map Labels',
+  'toolbar.openPanel': 'Open itinerary panel',
+  'toolbar.openPanelShort': 'Plan',
+  'toolbar.closePanel': 'Collapse itinerary panel',
+  'toolbar.more': 'More',
+  'toolbar.weather': 'Weather',
+
+  // Hourly weather
+  'weather.title': 'Hourly Weather · 3D Weather FX',
+  'weather.modeOff': 'Off',
+  'weather.modeLive': 'Live Hourly',
+  'weather.modeManual': 'Preview FX',
+  'weather.clear': 'Clear',
+  'weather.partly_cloudy': 'Partly Cloudy',
+  'weather.cloudy': 'Cloudy',
+  'weather.fog': 'Fog',
+  'weather.rain': 'Rain',
+  'weather.heavy_rain': 'Heavy Rain',
+  'weather.thunder': 'Thunder',
+  'weather.snow': 'Snow',
+  'weather.sleet': 'Sleet',
+  'weather.loading': 'Loading live hourly forecast...',
+  'weather.error': 'Could not load live weather. Preview FX mode is ready to use.',
+  'weather.refresh': 'Refresh',
+  'weather.playHours': 'Play 1h steps',
+  'weather.pauseHours': 'Pause',
+  'weather.showBadges': 'Map temperature badges',
+  'weather.precip': 'Precip {mm}mm/h',
+  'weather.wind': 'Wind {ms}m/s',
+  'weather.attribution': 'Weather data: MET Norway (CC BY 4.0)',
+  'weather.hourStep': '+{hours}h',
+  'weather.now': 'Now',
+
+  // Panel
+  'panel.label': 'Travel Itinerary',
+  'panel.collapse': 'Collapse panel',
+  'panel.tabs': 'Panel menu',
+  'tab.timeline': 'Itinerary',
+  'tab.budget': 'Budget & Backup',
+  'tab.checklist': 'Packing',
+
+  // Trip details
+  'trip.edit': 'Edit trip info',
+  'trip.title': 'Trip title',
+  'trip.subtitle': 'Trip subtitle',
+  'trip.subtitlePlaceholder': 'Short tagline (optional)',
+  'trip.startDate': 'Start date',
+  'trip.endDate': 'End date',
+  'trip.dateUndecided': 'Dates TBD',
+  'trip.duration': '{nights}N {days}D',
+  'trip.dayTrip': 'Day trip',
+  'trip.titleRequired': 'Please enter a trip title.',
+  'trip.datesReversed': 'End date cannot be earlier than start date.',
+
+  // Trip library
+  'library.button': 'My Trips',
+  'library.title': 'My Trip Library',
+  'library.subtitle': 'Save and switch between multiple trips in your browser—no login needed.',
+  'library.newBlank': 'New Blank Trip',
+  'library.fromTemplate': 'Add new trip from a regional template',
+  'library.duplicate': 'Duplicate',
+  'library.copySuffix': 'Copy',
+  'library.delete': 'Delete',
+  'library.deleteConfirm': 'Delete?',
+  'library.activeBadge': 'Active',
+  'library.stopCount': '{days}d · {items} stops',
+  'library.createdToast': 'Created new trip "{title}".',
+  'library.duplicatedToast': 'Duplicated trip.',
+  'library.deletedToast': 'Deleted trip.',
+  'library.switchedToast': 'Switched to "{title}".',
+
+  // Days
+  'day.all': 'All',
+  'day.allLabel': 'All days',
+  'day.allSummary': 'All {days} days',
+  'day.short': 'Day {day}',
+  'day.tiny': 'D{day}',
+  'day.select': 'Select day',
+  'day.label': 'Day',
+  'day.add': '+ Add Day',
+  'day.addHint': 'Adds one more day to the end of the trip',
+  'day.addLimit': 'Trips can be up to {max} days long.',
+  'day.delete': 'Delete day',
+  'day.deleteLabel': 'Delete Day {day}',
+  'day.deleteConfirm': 'Delete Day {day} and its {count} stops? Later days will shift forward.',
+  'day.deleteLast': 'Cannot delete the last remaining day.',
+  'day.empty': 'No stops',
+  'day.emptyHint': 'No stops yet. Add the places you want to visit.',
+  'day.theme': 'Day theme',
+  'day.themePlaceholder': 'Theme for this day (e.g. Onsen & Relax)',
+  'day.editTheme': 'Edit day theme',
+  'day.section': 'Day {day} schedule',
+  'day.itemCount': '{count} stops',
+
+  // Quick add
+  'quickAdd.label': 'Quick add',
+  'quickAdd.item': '+ Stop',
+  'quickAdd.flight': '✈️ Flight',
+  'quickAdd.hotel': '🏨 Hotel',
+  'quickAdd.toDay': 'Add stop to Day {day}',
+
+  // Timeline entries
+  'item.timeUndecided': 'Time TBD',
+  'item.free': 'Free',
+  'item.approx': '~{amount}',
+  'item.markDone': 'Mark as done',
+  'item.markUndone': 'Mark as not done',
+  'item.doneLabel': 'Complete {title}',
+  'item.moveUp': 'Move up',
+  'item.moveUpLabel': 'Move {title} up',
+  'item.moveDown': 'Move down',
+  'item.moveDownLabel': 'Move {title} down',
+  'item.editLabel': 'Edit {title}',
+  'item.deleteLabel': 'Delete {title}',
+  'item.deleteConfirm': 'Delete?',
+  'item.deleteConfirmHint': 'Press once more to delete',
+  'item.deleteConfirmLabel': 'Confirm delete {title}',
+  'item.map': 'Map',
+  'item.mapHint': 'View this place on Google Maps',
+  'item.mapLabel': 'View {place} on Google Maps (new tab)',
+  'item.directions': 'Google Maps',
+  'item.directionsHint': 'Open directions on Google Maps',
+  'item.directionsLabel': 'Google Maps directions from {from} to {to} (new tab)',
+  'item.departs': 'Dep {time}',
+  'item.arrives': 'Arr {time}',
+  'item.terminal': 'Terminal {terminal}',
+  'item.checkIn': 'Check-in {time}',
+  'item.checkOut': 'Check-out {time}',
+  'item.nights': '{nights}N',
+  'item.confirmationCode': 'Ref {code}',
+
+  // Item form
+  'modal.addTitle': 'Add New Stop',
+  'modal.editTitle': 'Edit Stop',
+  'modal.addSubmit': 'Add Stop',
+  'modal.editSubmit': 'Save Changes',
+  'modal.kind': 'Stop type',
+  'modal.kindGeneral': 'General',
+  'modal.kindFlight': 'Flight',
+  'modal.kindHotel': 'Hotel',
+  'modal.title': 'Stop title',
+  'modal.titlePlaceholder': 'e.g. Visit Osaka Castle Main Keep',
+  'modal.time': 'Time',
+  'modal.place': 'Place',
+  'modal.presetSearch': 'Search curated places',
+  'modal.presetSearchPlaceholder': 'Search presets (e.g. Onsen, Tokyo)',
+  'modal.presetEmpty': 'Not in presets. Try live search or pick directly on the map.',
+  'modal.placeName': 'Place name',
+  'modal.placeNamePlaceholder': 'e.g. Osaka Castle',
+  'modal.region': 'Region',
+  'modal.placePicked': 'Picked on the map. Confirm or edit the place name.',
+  'modal.placeDefault': 'Using the region center until you choose a specific spot.',
+  'modal.placeRenamed':
+    'Google Maps links will search the new name. Pick on the map again if the spot moved.',
+  'modal.transport': 'Transport',
+  'modal.route': 'Route note (transit / highway)',
+  'modal.routePlaceholder': 'e.g. KTX Seoul→Busan 2h 30m, Tokaido Shinkansen Nozomi',
+  'modal.category': 'Category',
+  'modal.budget': 'Budget',
+  'modal.budgetAmount': 'Amount',
+  'modal.currency': 'Currency',
+  'modal.currencyKRW': '₩ KRW',
+  'modal.currencyJPY': '¥ JPY',
+  'modal.memo': 'Memo',
+  'modal.memoPlaceholder': 'Booking numbers, restaurant names, or travel tips.',
+
+  // Flight form
+  'flight.addTitle': 'Add Flight',
+  'flight.editTitle': 'Edit Flight',
+  'flight.section': 'Flight details',
+  'flight.departureAirport': 'Departure airport',
+  'flight.arrivalAirport': 'Arrival airport',
+  'flight.selectAirport': 'Select airport',
+  'flight.swap': 'Swap departure & arrival',
+  'flight.airline': 'Airline',
+  'flight.airlinePlaceholder': 'e.g. Korean Air',
+  'flight.number': 'Flight no.',
+  'flight.numberPlaceholder': 'e.g. KE787',
+  'flight.departureTime': 'Departure',
+  'flight.arrivalTime': 'Arrival',
+  'flight.terminal': 'Terminal',
+  'flight.terminalPlaceholder': 'e.g. T2',
+  'flight.fare': 'Airfare',
+  'flight.autoAdd': 'Add both departure & arrival stops',
+  'flight.autoAddHint': 'Creates both airport check-in and arrival stops together.',
+  'flight.checkInLead': 'Check-in stop is scheduled {hours}h before departure.',
+  'flight.departureItemTitle': '{airport} · Check-in & Departure',
+  'flight.departureItemTitleDomestic': '{airport} · Boarding & Departure',
+  'flight.arrivalItemTitle': 'Arrive at {airport}',
+  'flight.routeSummary': 'Direct {from}→{to} ({fromCode}→{toCode})',
+  'flight.submit': 'Add Flight',
+
+  // Hotel form
+  'hotel.addTitle': 'Add Hotel',
+  'hotel.editTitle': 'Edit Hotel',
+  'hotel.section': 'Hotel details',
+  'hotel.name': 'Hotel name',
+  'hotel.namePlaceholder': 'e.g. Shinjuku Washington Hotel',
+  'hotel.search': 'Search hotel / area',
+  'hotel.searchPlaceholder': 'Search by hotel name or nearby station',
+  'hotel.checkIn': 'Check-in',
+  'hotel.checkOut': 'Check-out',
+  'hotel.nights': 'Nights',
+  'hotel.nightsValue': '{nights} nights',
+  'hotel.confirmationCode': 'Confirmation #',
+  'hotel.confirmationCodePlaceholder': 'e.g. ABC12345',
+  'hotel.address': 'Address',
+  'hotel.addressPlaceholder': 'Address to show taxi drivers',
+  'hotel.price': 'Total stay cost',
+  'hotel.itemTitle': 'Check-in: {hotel}',
+  'hotel.submit': 'Add Hotel',
+
+  // Live place search
+  'search.label': 'Search South Korea & Japan',
+  'search.placeholder': 'Search place, address, or station (e.g. Dotonbori)',
+  'search.button': 'Search',
+  'search.searching': 'Searching places…',
+  'search.noResults': 'No results for “{query}”. Try another spelling or local name.',
+  'search.results': '{count} results',
+  'search.presets': 'Presets',
+  'search.live': 'Live Search',
+  'search.offline': 'Live search is unreachable. Pick from presets or click on the map.',
+  'search.attribution': 'Search data © OpenStreetMap contributors',
+
+  // Picking on the 3D map
+  'pick.button': 'Pick location on map',
+  'pick.banner': '📍 Click anywhere on the 3D map (South Korea or Japan)',
+  'pick.cancel': 'Cancel',
+
+  // Switching between the 3D diorama and the detailed street map
+  'view.mode3d': '3D Diorama',
+  'view.modeDetail': 'Street Map',
+  'view.switchToDetail': 'Open Street Map',
+  'view.switchTo3d': 'Back to 3D Map',
+  'view.fitDay': 'Fit this day',
+  'view.fitAll': 'Fit whole trip',
+  'panel.inspectDayDetail': 'Street Map',
+  'panel.dayGoogleMaps': 'Full-day Map',
+  'panel.dragHint': 'Drag cards to reorder stops or move across days',
+
+  // Detailed street map
+  'detailMap.layerVoyager': 'GSI Japan Map',
+  'detailMap.layerOsm': 'Street Roads',
+  'detailMap.layerSatellite': 'Aerial (Japan)',
+  'detailMap.pickBanner': 'Click the exact building or street on the detailed map (pan/zoom allowed)',
+  'detailMap.emptyHint':
+    'Add stops or pick a regional template to see detailed streets, stations, and directions.',
+  'detailMap.editStop': 'Edit stop',
+  'detailMap.directions': 'Google Directions',
+  'detailMap.fromPrev': 'From',
+  'detailMap.toNext': 'Next stop',
+  'detailMap.finalStop': 'Final stop',
+  'detailMap.firstStop': 'First stop',
+
+  // Step-by-step navigator
+  'stepNav.prev': 'Prev',
+  'stepNav.next': 'Next',
+  'stepNav.stepCount': '{current} / {total}',
+  'stepNav.viewDetail': 'Route detail',
+  'stepNav.legInfo': '{transport} · {distance}',
+
+  // Form validation
+  'validation.title': 'Please enter a title for this stop.',
+  'validation.place': 'Please choose a place or enter a name.',
+  'validation.hotelName': 'Please enter the hotel name.',
+  'validation.hotelPlace': 'Please search for the hotel or pick it on the map.',
+  'validation.departureAirport': 'Please select a departure airport.',
+  'validation.arrivalAirport': 'Please select an arrival airport.',
+  'validation.sameAirport': 'Departure and arrival airports cannot be the same.',
+  'validation.departureTime': 'Please enter the departure time.',
+  'validation.arrivalTime': 'Please enter the arrival time.',
+  'validation.nights': 'Number of nights must be at least 1.',
+  'validation.cost': 'Cost must be 0 or greater.',
+
+  // Budget
+  'budget.total': 'Estimated Total Budget',
+  'budget.approx': '~{amount}',
+  'budget.totalKRW': 'Total KRW',
+  'budget.totalJPY': 'Total JPY',
+  'budget.byDay': 'Budget by Day',
+  'budget.byCategory': 'Budget by Category',
+  'budget.empty': 'No budgeted items yet.',
+  'budget.rate': 'Exchange Rate',
+  'budget.ratePrefix': '100 JPY =',
+  'budget.rateSuffix': ' KRW',
+  'budget.rateLabel': 'KRW per 100 JPY',
+  'budget.travelers': 'Travelers',
+  'budget.travelerUnit': '{count} pax',
+  'budget.perPerson': 'Per Person',
+  'budget.fetchLiveRate': 'Live Rate',
+  'budget.fetchingRate': 'Loading...',
+  'budget.liveRateUpdated': 'Live rate applied (100 JPY = {rate} KRW · {date})',
+  'budget.liveRateFailed': 'Could not fetch live rate. Please enter it manually.',
+
+  // Licences and data sources
+  'license.title': 'Open Source & Data Credits (Commercial-Safe)',
+  'license.summary':
+    'Built exclusively with permissive commercial-safe libraries (MIT, BSD, ISC, Apache-2.0) and open data sources.',
+
+  // Backup
+  'backup.title': 'Backup & Data',
+  'backup.hint': 'Importing a file replaces the current trip. Export a backup first.',
+  'backup.export': 'Export JSON Backup',
+  'backup.import': 'Import JSON',
+
+  // Printable booklet
+  'print.button': 'Print · PDF',
+  'print.title': 'Trip Booklet · Print / PDF',
+  'print.action': 'Print / Save as PDF',
+  'print.reservations': 'Flights & Hotels Summary',
+  'print.noReservations': 'No flights or hotels added yet.',
+  'print.timetable': 'Day-by-Day Timetable',
+  'print.checklist': 'Packing Checklist',
+  'print.budgetSummary': 'Budget Summary',
+
+  // Templates
+  'template.title': 'Trip Templates',
+  'template.hint': 'Start from a curated regional route and customize it freely.',
+  'template.krToJp': 'Korea → Japan',
+  'template.jpToKr': 'Japan → Korea',
+  'template.custom': 'Custom',
+  'template.days': '{days}d',
+  'template.apply': 'Start with this template',
+  'template.reset': 'Reset to template',
+  'template.confirm': 'Replace your current stops and checklist with “{name}”?',
+  'template.confirmButton': 'Replace',
+
+  // Sharing by URL
+  'share.title': 'Share Trip by URL',
+  'share.desc': 'Everything in your itinerary is packed into one link. Anyone with the link can view it—no login required.',
+  'share.copy': 'Copy Link',
+  'share.copied': 'Share link copied',
+  'share.copyFailed': 'Could not copy automatically. Please select and copy the link manually.',
+  'share.stats': '{days}d · {items} stops · {length} chars',
+  'share.noLoginNote': 'Your trip is encoded directly in the link with no login. Anyone with the link can see memos, addresses, and booking numbers—share only with people you trust.',
+  'share.shortBadge': 'Short URL · Stored 1 year',
+  'share.creatingShort': 'Creating short URL...',
+  'share.notFound': 'This share link has expired or does not exist.',
+  'share.incomingTitle': 'Shared Trip Received',
+  'share.incomingDesc':
+    'What would you like to do with “{title}” ({days}d · {items} stops)? Saving adds it to your Trip Library without overwriting your current trips.',
+  'share.saveToBrowser': 'Save to Browser',
+  'share.previewOnly': 'Preview Only',
+  'share.keepMine': 'Keep My Trip',
+  'share.previewBanner': 'Previewing shared trip “{title}”',
+  'share.returnToMine': 'Back to My Trip',
+  'share.loadedToast': 'Loaded shared trip “{title}”',
+  'share.invalidLink': 'This share link is incomplete or corrupted. Please ask for a new link.',
+  'share.compactToggle': 'Exclude personal memos & booking numbers (privacy/shorter)',
+  'share.qrTitle': 'Scan QR Code on Mobile',
+  'share.qrTooLong': 'This link is too long for a QR code. Enable "Exclude personal memos" above to shorten it.',
+  'share.openInNewTab': 'Test in new tab',
+
+  // Empty planner
+  'empty.templatesTitle': 'Jump-start with a regional template',
+  'empty.japanRegions': 'Japan Regions',
+  'empty.koreaRegions': 'Korea Regions',
+
+  // Checklist
+  'checklist.docs': 'Docs & Flights',
+  'checklist.transit': 'Transit & SIM',
+  'checklist.clothes': 'Clothes & Onsen',
+  'checklist.etc': 'Other',
+  'checklist.progress': 'Packing Progress',
+  'checklist.allDone': 'All packed! Ready to go',
+  'checklist.count': '{done} / {total} packed',
+  'checklist.newItem': 'New item',
+  'checklist.placeholder': 'Add item to pack (e.g. Travel adapter)',
+  'checklist.category': 'Category',
+  'checklist.add': 'Add',
+  'checklist.empty': 'Nothing on your list yet. Start with your passport!',
+  'checklist.deleteLabel': 'Delete {text}',
+
+  // Tour
+  'tour.label': '3D Tour Playback',
+  'tour.empty': 'No stops to tour yet. Add stops to begin.',
+  'tour.position': 'Tour progress',
+  'tour.positionValue': 'Day {day}, stop {index}, {title}',
+  'tour.jumpToDay': 'Jump to start of Day {day}',
+  'tour.prev': 'Previous stop',
+  'tour.next': 'Next stop',
+  'tour.play': 'Play',
+  'tour.playLabel': 'Play tour',
+  'tour.pause': 'Pause',
+  'tour.pauseLabel': 'Pause tour',
+  'tour.stop': 'Stop & reset',
+  'tour.stopLabel': 'Stop tour and return to start',
+  'tour.speed': 'Change speed',
+  'tour.speedLabel': 'Playback speed {speed}x, press to change',
+  'tour.follow': 'Follow Cam',
+  'tour.followOn': 'Follow Cam ON',
+  'tour.followOff': 'Follow Cam OFF',
+  'tour.followOnHint': 'Camera follows the active vehicle',
+  'tour.followOffHint': 'Explore the map freely',
+  'tour.nextStop': '{route} · Next: {place}',
+  'tour.fromOrigin': 'From: {place}',
+  'tour.arrived': 'Arrived',
+  'tour.status.flight': 'Flying to {place}',
+  'tour.status.shinkansen': 'High-speed rail to {place}',
+  'tour.status.train': 'Taking train to {place}',
+  'tour.status.bus': 'Taking bus to {place}',
+  'tour.status.car': 'Driving to {place}',
+  'tour.status.ferry': 'Sailing ferry to {place}',
+  'tour.status.walk': 'Walking to {place}',
+  'tour.status.arrived': 'Arrived at {place}',
+
+  // Toasts
+  'toast.close': 'Dismiss notification',
+  'toast.saveFailed': 'Could not save locally. Please export a JSON backup from the Budget tab.',
+  'toast.followOff': 'Follow camera paused. Drag freely to explore.',
+  'toast.followAgain': 'Follow again',
+  'toast.tourFinished': 'Arrived at {place}! Tour complete 🎉',
+  'toast.tourNeedsStops': 'Add at least 2 stops to start the 3D tour.',
+  'toast.itemAdded': 'Stop added',
+  'toast.itemUpdated': 'Stop updated',
+  'toast.itemDeleted': 'Stop deleted',
+  'toast.flightAdded': 'Flight added',
+  'toast.hotelAdded': 'Hotel added',
+  'toast.dayAdded': 'Added Day {day}',
+  'toast.dayDeleted': 'Deleted Day {day}',
+  'toast.imported': 'JSON backup imported',
+  'toast.importFailed': 'Could not import JSON file.',
+  'toast.fileUnreadable': 'Could not read the file.',
+  'toast.exported': 'JSON backup exported',
+  'toast.templateApplied': 'Applied “{name}” template',
+
+  // WebGL fallback
+  'webgl.title': 'Unable to render 3D map',
+  'webgl.body':
+    'Please ensure hardware acceleration (WebGL) is enabled in your browser and try again. Your itinerary is safely saved.',
+  'webgl.retry': 'Try again',
+
+  // Place search errors
+  'error.search.network': 'Could not reach place search. Check your connection and try again.',
+  'error.search.timeout': 'Place search timed out. Please try again in a moment.',
+  'error.search.server': 'Place search server did not respond. Please try again shortly.',
+
+  // Import errors
+  'error.import.json': 'Could not read JSON file. Please verify it is an exported trip file.',
+  'error.import.object': '{label}: invalid format.',
+  'error.import.array': '{label}: list not found.',
+  'error.import.string': '{label}: missing or not text.',
+  'error.import.pattern': '{label}: invalid format (e.g. {example}).',
+  'error.import.unknown': '{label}: unknown value ({value}).',
+  'error.import.coords': '{label}: requires 3 numbers ([x, y, z]).',
+  'error.import.cost': '{label}: must be 0 or greater.',
+  'error.import.day': '{label}: must be an integer between 1 and {max}.',
+  'error.import.number': '{label}: must be a number.',
+  'import.trip': 'Trip data',
+  'import.tripTitle': 'Trip title',
+  'import.tripSubtitle': 'Trip subtitle',
+  'import.startDate': 'Start date',
+  'import.endDate': 'End date',
+  'import.exchangeRate': 'Exchange rate',
+  'import.items': 'Stops',
+  'import.checklist': 'Checklist',
+  'import.itemEntry': 'Stop #{index}',
+  'import.checklistEntry': 'Checklist #{index}',
+  'import.id': 'ID',
+  'import.day': 'Day',
+  'import.time': 'Time',
+  'import.itemTitle': 'Title',
+  'import.locationName': 'Place name',
+  'import.coords': 'Coordinates',
+  'import.transport': 'Transport',
+  'import.category': 'Category',
+  'import.cost': 'Cost',
+  'import.currency': 'Currency',
+  'import.memo': 'Memo',
+  'import.text': 'Text',
+};
+
+export const TRANSLATIONS: Record<Locale, Record<TranslationKey, string>> = { ko: KO, en: EN, ja: JA };
 
 export type TranslationParams = Record<string, string | number>;
 
@@ -1223,19 +1826,31 @@ export function translate(locale: Locale, key: TranslationKey, params: Translati
 }
 
 /** Name of a preset place in the given language. */
-export function localizedName(preset: { name: string; nameJa: string }, locale: Locale): string {
-  return locale === 'ja' ? preset.nameJa : preset.name;
+export function localizedName(
+  preset: { name: string; nameEn?: string; nameJa: string },
+  locale: Locale,
+): string {
+  if (locale === 'ja') return preset.nameJa;
+  if (locale === 'en') return preset.nameEn || preset.name;
+  return preset.name;
 }
 
 /** Description of a preset place in the given language. */
 export function localizedDescription(
-  preset: { description: string; descriptionJa: string },
+  preset: { description: string; descriptionEn?: string; descriptionJa: string },
   locale: Locale,
 ): string {
-  return locale === 'ja' ? preset.descriptionJa : preset.description;
+  if (locale === 'ja') return preset.descriptionJa;
+  if (locale === 'en') return preset.descriptionEn || preset.description;
+  return preset.description;
 }
 
 /** Label of a `REGION_META`, `TRANSPORT_META`, `CATEGORY_META` or `CAMERA_PRESETS` entry. */
-export function localizedLabel(meta: { label: string; labelJa: string }, locale: Locale): string {
-  return locale === 'ja' ? meta.labelJa : meta.label;
+export function localizedLabel(
+  meta: { label: string; labelEn?: string; labelJa: string },
+  locale: Locale,
+): string {
+  if (locale === 'ja') return meta.labelJa;
+  if (locale === 'en') return meta.labelEn || meta.label;
+  return meta.label;
 }
