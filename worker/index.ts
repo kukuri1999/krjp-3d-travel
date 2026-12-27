@@ -20,7 +20,7 @@ const MAX_PAYLOAD_BYTES = 256 * 1024; // 256 KB guard
 const SHORT_ID_PATTERN = /^[a-z0-9]{6,12}$/i;
 const SHORT_ALPHABET = '23456789abcdefghjkmnpqrstuvwxyz'; // unambiguous 31-char alphabet
 const WEATHER_USER_AGENT =
-  'krjp-3d-travel/1.0 (+https://github.com/kukuri1999/krjp-3d-travel)';
+  'tabiorama/1.0 (+https://go.tabiorama.workers.dev)';
 
 function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {

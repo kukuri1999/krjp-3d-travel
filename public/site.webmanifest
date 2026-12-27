@@ -1,7 +1,7 @@
 {
-  "name": "한·일 3D 여행 디오라마 플래너 | 日韓 3D 旅行ジオラマプランナー",
-  "short_name": "한·일 3D 여행",
-  "description": "한국 전역과 일본 전역을 실제 3D 지형과 도로·철도·항공 경로로 시각화하고, 로그인 없이 브라우저 저장 및 URL로 공유하는 양방향 여행 일정 플래너",
+  "name": "타비오라마 (Tabiorama) | 한·일 3D 여행 디오라마 플래너",
+  "short_name": "타비오라마",
+  "description": "한국 전역과 일본 전역을 실제 3D 지형·도로·철도·항공 경로와 1시간 단위 날씨로 시각화하고, 로그인 없이 짧은 URL로 공유하는 여행 플래너",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#dff1ff",

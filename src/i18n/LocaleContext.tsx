@@ -24,15 +24,15 @@ const LocaleContext = createContext<LocaleContextValue | null>(null);
 
 const SEO_META: Record<Locale, { title: string; description: string; ogLocale: string }> = {
   ko: {
-    title: '한·일 3D 여행 디오라마 플래너 | 한국·일본 전역 여행 일정 지도',
+    title: '타비오라마 (Tabiorama) | 한·일 3D 여행 디오라마 플래너',
     description:
-      '대한민국과 일본 전역의 실제 3D 지형·도로·KTX·신칸센·항공 경로로 여행 일정을 계획하고, 로그인 없이 브라우저 저장 및 URL로 공유하는 한·일 3D 여행 디오라마 플래너.',
+      '대한민국과 일본 전역의 실제 3D 지형·도로·KTX·신칸센·항공 경로와 1시간 단위 실시간 날씨로 여행 일정을 계획하고, 로그인 없이 짧은 URL로 공유하는 타비오라마.',
     ogLocale: 'ko_KR',
   },
   ja: {
-    title: '日韓 3D 旅行ジオラマプランナー | 日本・韓国全土の3D旅行スケジュール地図',
+    title: 'タビオラマ (Tabiorama) | 日韓 3D 旅行ジオラマプランナー',
     description:
-      '日本全土と韓国全土のリアルな3D地形と道路・新幹線・KTX・航空ルートで旅行日程を作成し、ログイン不要でブラウザ保存・URL共有できる無料プランナー。',
+      '日本全土と韓国全土のリアルな3D地形と道路・新幹線・KTX・航空ルート・1時間ごとの天気で旅行日程を作成し、ログイン不要で短縮URL共有できるタビオラマ。',
     ogLocale: 'ja_JP',
   },
 };

@@ -7,7 +7,7 @@ import type { Locale } from '../types/trip';
 
 const KO = {
   // App
-  'app.title': '한·일 3D 여행 디오라마 플래너',
+  'app.title': '타비오라마 (Tabiorama) · 한·일 3D 여행 플래너',
   'app.shortTitle': '한·일 3D 여행',
   'app.mapLabel': '한국 · 일본 3D 지도',
   'app.autoSaved': '자동 저장됨',
@@ -609,7 +609,7 @@ export type TranslationKey = keyof typeof KO;
 
 const JA: Record<TranslationKey, string> = {
   // App
-  'app.title': '日韓 3D 旅行ジオラマプランナー',
+  'app.title': 'タビオラマ (Tabiorama) · 日韓 3D 旅行プランナー',
   'app.shortTitle': '日韓 3D 旅行',
   'app.mapLabel': '韓国・日本 3Dマップ',
   'app.autoSaved': '自動保存しました',

@@ -1,10 +1,10 @@
-# 한·일 3D 여행 디오라마 플래너 · 日韓 3D 旅行ジオラマプランナー
+# 타비오라마 (Tabiorama · タビオラマ) — 한·일 3D 여행 디오라마 플래너
 
-[![Live on Cloudflare Workers](https://img.shields.io/badge/Live-krjp--3d--travel.kukuri1999.workers.dev-F38020?logo=cloudflare&logoColor=white)](https://krjp-3d-travel.kukuri1999.workers.dev/)
+[![Live on Cloudflare Workers](https://img.shields.io/badge/Live-go.tabiorama.workers.dev-F38020?logo=cloudflare&logoColor=white)](https://go.tabiorama.workers.dev/)
 
 대한민국 전역과 일본 전역을 구글 지도(Web Mercator) 기준 **Natural Earth 1:10m 실제 해안선 3D 미니어처 디오라마**로 구현하고, 실제 도로·철도(KTX·신칸센)·항공·페리 경로에 따라 여행 일정을 자유롭게 편집·재생·공유할 수 있는 양방향 여행 플래너입니다.
 
-> **Live Demo**: https://krjp-3d-travel.kukuri1999.workers.dev/
+> **Live Demo**: https://go.tabiorama.workers.dev/
 
 ## 주요 기능
 

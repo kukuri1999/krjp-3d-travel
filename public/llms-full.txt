@@ -1,6 +1,6 @@
-# 한·일 3D 여행 디오라마 플래너 — Full Documentation for AI & Search Engines
+# 타비오라마 (Tabiorama · タビオラマ) — 한·일 3D 여행 디오라마 플래너
 
-URL: https://krjp-3d-travel.kukuri1999.workers.dev/
+URL: https://go.tabiorama.workers.dev/
 Languages: Korean (`ko`), Japanese (`ja`)
 Pricing: Free (No account or login required)
 Storage: Client-side browser `localStorage`, JSON file export/import, short share URLs (`/s/:id`, stored in Cloudflare Workers KV for 1 year), and self-contained compressed URL hash links (`#share=...`)
