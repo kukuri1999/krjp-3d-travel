@@ -1,12 +1,31 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { CalendarDays, Copy, Download, Eye, Info, LoaderCircle, MapPin, X } from 'lucide-react';
+import {
+  CalendarDays,
+  CalendarPlus,
+  Check,
+  Copy,
+  Download,
+  Eye,
+  Image as ImageIcon,
+  Info,
+  LoaderCircle,
+  MapPin,
+  MessageSquareText,
+  Share2,
+  X,
+} from 'lucide-react';
 import QRCode from 'qrcode';
 import { useLatestCallback } from '../../hooks/useLatestCallback';
 import { useLocale } from '../../i18n/LocaleContext';
 import type { Locale, TripData } from '../../types/trip';
 import { buildShareUrl, copyToClipboard, createShortShareUrl } from '../../utils/shareUrl';
 import type { ShortShareResult } from '../../utils/shareUrl';
+import {
+  downloadTripIcs,
+  downloadTripShareCardPng,
+  formatTripAsText,
+} from '../../utils/tripExport';
 
 export interface ShareModalProps {
   isOpen: boolean;
@@ -105,9 +124,13 @@ function ShareDialog({ trip, onClose, onCopied }: Omit<ShareModalProps, 'isOpen'
   const url = result?.url ?? fallbackUrl;
   /** Belongs to one link. Whatever was copied before is not the link shown now. */
   const [copyAttempt, setCopyAttempt] = useState<{ url: string; succeeded: boolean } | null>(null);
+  const [textCopied, setTextCopied] = useState(false);
+  const [icsDone, setIcsDone] = useState(false);
+  const [isMakingCard, setIsMakingCard] = useState(false);
   const lastCopy = copyAttempt?.url === url ? copyAttempt : null;
   const copied = lastCopy?.succeeded === true;
   const urlRef = useRef<HTMLInputElement>(null);
+  const canWebShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   useEffect(() => {
     const controller = new AbortController();
@@ -123,6 +146,44 @@ function ShareDialog({ trip, onClose, onCopied }: Omit<ShareModalProps, 'isOpen'
     setCopyAttempt({ url, succeeded });
     if (succeeded) onCopied();
     else urlRef.current?.select();
+  };
+
+  const handleCopyMessengerText = async () => {
+    const summary = formatTripAsText(trip, locale, url, { omitMemos });
+    const ok = await copyToClipboard(summary);
+    if (ok) {
+      setTextCopied(true);
+      onCopied();
+      setTimeout(() => setTextCopied(false), 2500);
+    }
+  };
+
+  const handleDownloadIcs = () => {
+    downloadTripIcs(trip, locale, url, { omitMemos });
+    setIcsDone(true);
+    setTimeout(() => setIcsDone(false), 2500);
+  };
+
+  const handleDownloadPngCard = async () => {
+    setIsMakingCard(true);
+    try {
+      await downloadTripShareCardPng(trip, locale, url);
+    } finally {
+      setIsMakingCard(false);
+    }
+  };
+
+  const handleNativeShare = async () => {
+    if (!canWebShare) return;
+    try {
+      await navigator.share({
+        title: trip.title,
+        text: `${trip.title} (${trip.dayCount}D · ${trip.items.length} stops)`,
+        url,
+      });
+    } catch {
+      // User dismissed share sheet.
+    }
   };
 
   // While the short link is being made, the trip is already on its way to the server.
@@ -191,19 +252,90 @@ function ShareDialog({ trip, onClose, onCopied }: Omit<ShareModalProps, 'isOpen'
           aria-label={t('toolbar.share')}
           className={`h-11 w-full truncate rounded-xl border border-slate-300 bg-white px-3 font-mono text-xs text-slate-700 ${FOCUS_RING}`}
         />
-        <button
-          type="button"
-          onClick={handleCopy}
-          className={copied ? SUCCESS_BUTTON : PRIMARY_BUTTON}
-        >
-          {!copied && <Copy className="size-4" aria-hidden />}
-          <span aria-live="polite">{copied ? COPIED[locale] : t('share.copy')}</span>
-        </button>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={handleCopy}
+            className={copied ? SUCCESS_BUTTON : PRIMARY_BUTTON}
+          >
+            {!copied && <Copy className="size-4" aria-hidden />}
+            <span aria-live="polite">{copied ? COPIED[locale] : t('share.copy')}</span>
+          </button>
+          {canWebShare && (
+            <button
+              type="button"
+              onClick={handleNativeShare}
+              aria-label={t('share.nativeShare')}
+              title={t('share.nativeShare')}
+              className={`flex min-h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-bold text-slate-800 transition-colors hover:bg-slate-50 ${FOCUS_RING}`}
+            >
+              <Share2 className="size-4 text-sky-700" aria-hidden />
+            </button>
+          )}
+        </div>
         {lastCopy?.succeeded === false && (
           <p role="alert" className="text-xs font-medium break-keep text-rose-700">
             {t('share.copyFailed')}
           </p>
         )}
+      </div>
+
+      {/* Multi-channel sharing & export hub */}
+      <div className="space-y-2 rounded-2xl border border-slate-200/90 bg-slate-50/80 p-3">
+        <p className="text-xs font-extrabold text-slate-800">
+          <span aria-hidden>🚀</span> {t('share.hubTitle')}
+        </p>
+        <div className="grid grid-cols-3 gap-1.5">
+          <button
+            type="button"
+            onClick={handleCopyMessengerText}
+            className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-2 text-center text-[11px] leading-tight font-bold break-keep transition-colors ${FOCUS_RING} ${
+              textCopied
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                : 'border-slate-200 bg-white text-slate-800 hover:border-sky-300 hover:bg-sky-50/60'
+            }`}
+          >
+            {textCopied ? (
+              <Check className="size-4 text-emerald-600" aria-hidden />
+            ) : (
+              <MessageSquareText className="size-4 text-amber-600" aria-hidden />
+            )}
+            <span>{textCopied ? COPIED[locale] : t('share.copyText')}</span>
+          </button>
+          <button
+            type="button"
+            disabled={trip.items.length === 0}
+            onClick={handleDownloadIcs}
+            className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-2 text-center text-[11px] leading-tight font-bold break-keep transition-colors disabled:opacity-45 ${FOCUS_RING} ${
+              icsDone
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                : 'border-slate-200 bg-white text-slate-800 hover:border-sky-300 hover:bg-sky-50/60'
+            }`}
+          >
+            {icsDone ? (
+              <Check className="size-4 text-emerald-600" aria-hidden />
+            ) : (
+              <CalendarPlus className="size-4 text-sky-600" aria-hidden />
+            )}
+            <span>{icsDone ? t('share.downloaded') : t('share.exportIcs')}</span>
+          </button>
+          <button
+            type="button"
+            disabled={isMakingCard}
+            onClick={handleDownloadPngCard}
+            className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-1.5 py-2 text-center text-[11px] leading-tight font-bold break-keep text-slate-800 transition-colors hover:border-rose-300 hover:bg-rose-50/60 disabled:opacity-50 ${FOCUS_RING}`}
+          >
+            {isMakingCard ? (
+              <LoaderCircle className="size-4 animate-spin text-rose-600" aria-hidden />
+            ) : (
+              <ImageIcon className="size-4 text-rose-600" aria-hidden />
+            )}
+            <span>{t('share.exportCard')}</span>
+          </button>
+        </div>
+        <p className="text-[11px] leading-relaxed break-keep text-slate-500">
+          {t('share.hubHint')}
+        </p>
       </div>
 
       {isCreatingShort ? (

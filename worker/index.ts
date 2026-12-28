@@ -8,13 +8,28 @@
  *   - GET /api/weather?lat=...&lon=... -> Commercial-compliant MET Norway proxy with 45m edge cache
  */
 
+export interface ShareMetadata {
+  title?: string;
+  days?: number;
+  items?: number;
+  route?: string;
+}
+
 export interface Env {
   ASSETS: {
     fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
   };
   SHARE_KV: {
     get(key: string): Promise<string | null>;
-    put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+    getWithMetadata<M = ShareMetadata>(
+      key: string,
+      type?: 'text',
+    ): Promise<{ value: string | null; metadata: M | null }>;
+    put(
+      key: string,
+      value: string,
+      options?: { expirationTtl?: number; metadata?: ShareMetadata },
+    ): Promise<void>;
   };
 }
 
@@ -96,6 +111,31 @@ async function handleCreateShare(
       ? (parsed as { payload: unknown }).payload
       : null;
 
+  const rawMeta =
+    typeof parsed === 'object' && parsed !== null && 'meta' in parsed
+      ? (parsed as { meta: unknown }).meta
+      : null;
+
+  let metadata: ShareMetadata | undefined;
+  if (typeof rawMeta === 'object' && rawMeta !== null) {
+    const m = rawMeta as Record<string, unknown>;
+    const cleanTitle =
+      typeof m.title === 'string' ? m.title.replace(/[\r\n<>]+/g, ' ').trim().slice(0, 80) : undefined;
+    const cleanRoute =
+      typeof m.route === 'string' ? m.route.replace(/[\r\n<>]+/g, ' ').trim().slice(0, 120) : undefined;
+    const days =
+      typeof m.days === 'number' && Number.isInteger(m.days) && m.days >= 1 && m.days <= 30
+        ? m.days
+        : undefined;
+    const items =
+      typeof m.items === 'number' && Number.isInteger(m.items) && m.items >= 0 && m.items <= 500
+        ? m.items
+        : undefined;
+    if (cleanTitle || cleanRoute || days !== undefined || items !== undefined) {
+      metadata = { title: cleanTitle, days, items, route: cleanRoute };
+    }
+  }
+
   if (
     typeof payload !== 'string' ||
     payload.length < 8 ||
@@ -130,7 +170,7 @@ async function handleCreateShare(
       if (existing === payload) {
         reused = true;
       } else {
-        await env.SHARE_KV.put(id, payload, { expirationTtl: SHARE_TTL_SECONDS });
+        await env.SHARE_KV.put(id, payload, { expirationTtl: SHARE_TTL_SECONDS, metadata });
       }
     } catch (error) {
       // On Cloudflare Free Plan, exceeding daily KV limits returns an error (never bills overage).
@@ -149,7 +189,7 @@ async function handleCreateShare(
   // 3. Warm the GET edge cache asynchronously so immediate link opens cost 0 KV reads.
   if (cache) {
     const warmResponse = jsonResponse(
-      { id, payload },
+      { id, payload, meta: metadata },
       200,
       { 'Cache-Control': 'public, max-age=3600, s-maxage=86400' },
     );
@@ -287,6 +327,103 @@ async function handleWeatherProxy(
   return response;
 }
 
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+function replaceMetaContent(html: string, attrName: 'name' | 'property', attrValue: string, content: string): string {
+  const escaped = escapeHtmlAttr(content);
+  const pattern = new RegExp(
+    `(<meta\\b[^>]*\\b${attrName}="${attrValue}"[^>]*\\bcontent=")[^"]*(")`,
+    'i',
+  );
+  return html.replace(pattern, `$1${escaped}$2`);
+}
+
+async function handleSharedPageOg(
+  id: string,
+  request: Request,
+  env: Env,
+  ctx: WorkerExecutionContext,
+  url: URL,
+): Promise<Response> {
+  if (!SHORT_ID_PATTERN.test(id)) {
+    return env.ASSETS.fetch(request);
+  }
+
+  const cache = getEdgeCache();
+  const cacheKey = new Request(`${url.origin}/s/${id}`, { method: 'GET' });
+  if (cache) {
+    const cached = await cache.match(cacheKey);
+    if (cached) return cached;
+  }
+
+  let metadata: ShareMetadata | null = null;
+  if (cache) {
+    const apiCached = await cache.match(new Request(`${url.origin}/api/share/${id}`, { method: 'GET' }));
+    if (apiCached) {
+      try {
+        const parsed = (await apiCached.json()) as { meta?: ShareMetadata };
+        if (parsed?.meta) metadata = parsed.meta;
+      } catch {
+        // Ignore malformed cache entry.
+      }
+    }
+  }
+  if (!metadata) {
+    try {
+      const res = await env.SHARE_KV.getWithMetadata<ShareMetadata>(id, 'text');
+      metadata = res.metadata;
+    } catch {
+      // Fall back to default SPA HTML if KV is temporarily unavailable.
+    }
+  }
+
+  // Fetch "/" (never "/index.html", which Workers Static Assets 307-redirects to "/").
+  const assetResponse = await env.ASSETS.fetch(new Request(`${url.origin}/`, { method: 'GET' }));
+  if (!metadata?.title) {
+    return assetResponse;
+  }
+
+  const statsBits: string[] = [];
+  if (metadata.days) statsBits.push(`${metadata.days}D`);
+  if (metadata.items !== undefined) statsBits.push(`${metadata.items} stops`);
+  const pageTitle = `${metadata.title}${statsBits.length ? ` (${statsBits.join(' · ')})` : ''} — Tabiorama`;
+  const pageDesc = metadata.route
+    ? `${metadata.route} · Interactive 3D Korea & Japan travel itinerary on Tabiorama`
+    : `${metadata.title} · Interactive 3D Korea & Japan travel diorama & street map on Tabiorama`;
+  const shareUrl = `${url.origin}/s/${id}`;
+
+  let html = await assetResponse.text();
+  html = html.replace(/<title>[^<]*<\/title>/i, `<title>${escapeHtmlAttr(pageTitle)}</title>`);
+  html = replaceMetaContent(html, 'property', 'og:title', pageTitle);
+  html = replaceMetaContent(html, 'property', 'og:description', pageDesc);
+  html = replaceMetaContent(html, 'property', 'og:url', shareUrl);
+  html = replaceMetaContent(html, 'name', 'twitter:title', pageTitle);
+  html = replaceMetaContent(html, 'name', 'twitter:description', pageDesc);
+  html = replaceMetaContent(html, 'name', 'description', pageDesc);
+
+  const finalResponse = new Response(html, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'public, max-age=300, s-maxage=3600',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'SAMEORIGIN',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+    },
+  });
+
+  if (cache && request.method === 'GET') {
+    ctx.waitUntil(cache.put(cacheKey, finalResponse.clone()));
+  }
+  return finalResponse;
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: WorkerExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -301,17 +438,23 @@ export default {
       return handleGetShare(id, env, ctx, url.origin);
     }
 
-    // 2. Commercial-compliant MET Norway Weather Proxy
+    // 2. Dynamic OG preview tags for /s/:id links (KakaoTalk / LINE / Slack / X / iMessage)
+    if (pathname.startsWith('/s/') && request.method === 'GET') {
+      const id = pathname.slice('/s/'.length).replace(/\/$/, '');
+      return handleSharedPageOg(id, request, env, ctx, url);
+    }
+
+    // 3. Commercial-compliant MET Norway Weather Proxy
     if (pathname === '/api/weather' && request.method === 'GET') {
       return handleWeatherProxy(request, url, ctx);
     }
 
-    // 3. Unknown /api/* routes return JSON 404 (never fall through to HTML).
+    // 4. Unknown /api/* routes return JSON 404 (never fall through to HTML).
     if (pathname.startsWith('/api/')) {
       return jsonResponse({ error: 'not_found' }, 404, { 'Cache-Control': 'no-store' });
     }
 
-    // 4. Static Assets fallback (normally handled before Worker invocation for free).
+    // 5. Static Assets fallback (normally handled before Worker invocation for free).
     return env.ASSETS.fetch(request);
   },
 };

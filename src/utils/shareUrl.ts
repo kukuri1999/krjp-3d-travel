@@ -449,13 +449,28 @@ export async function createShortShareUrl(
     return { url: fallbackUrl, isShort: false };
   }
 
+  const routePreview = trip.items
+    .map((i) => i.locationName)
+    .filter((name, idx, arr) => Boolean(name) && (idx === 0 || arr[idx - 1] !== name))
+    .slice(0, 5)
+    .join(' → ')
+    .slice(0, 120);
+
   try {
     const { data } = await requestApi(
       SHARE_API_PATH,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ payload }),
+        body: JSON.stringify({
+          payload,
+          meta: {
+            title: trip.title.slice(0, 80),
+            days: trip.dayCount,
+            items: trip.items.length,
+            route: routePreview,
+          },
+        }),
       },
       CREATE_TIMEOUT_MS,
       signal,

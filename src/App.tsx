@@ -1,4 +1,4 @@
-import { Component, lazy, memo, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, Component, lazy, memo, Suspense } from 'react';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { _roots, addAfterEffect } from '@react-three/fiber';
@@ -16,6 +16,7 @@ import { SceneToolbar } from './components/ui/SceneToolbar';
 import { StepNavigator } from './components/ui/StepNavigator';
 import { ToastStack } from './components/ui/ToastStack';
 import { TourControls } from './components/ui/TourControls';
+import { TaxiCardDialog, TripHubModal } from './components/ui/TripHubModal';
 import { WeatherBar } from './components/ui/WeatherBar';
 import {
   createDefaultTrip,
@@ -70,6 +71,7 @@ import {
 } from './utils/storage';
 import { getItemLatLng } from './utils/streetRouting';
 import { getNextStepProgress, getPrevStepProgress, getTourStopState } from './utils/tourState';
+import { analyzeTripHealth } from './utils/tripHealth';
 import {
   fetchRegionalWeather,
   getNearestWeatherZone,
@@ -442,6 +444,11 @@ export default function App() {
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
+  const [hubOpen, setHubOpen] = useState(false);
+  const [taxiCardItem, setTaxiCardItem] = useState<ItineraryItem | null>(null);
+  const undoStackRef = useRef<TripData[]>([]);
+  const redoStackRef = useRef<TripData[]>([]);
+  const [historyVersion, setHistoryVersion] = useState(0);
   /** A trip from a share link that is waiting for the user to decide what to do with it. */
   const [incomingTrip, setIncomingTrip] = useState<TripData | null>(null);
 
@@ -487,7 +494,12 @@ export default function App() {
   const reportSaveFailure = useLatestCallback(() => showToast(t('toast.saveFailed'), 'error'));
 
   /** Edits the trip on display: the shared one during a preview, otherwise the open one. */
-  const setTrip = (update: (current: TripData) => TripData) => {
+  const setTrip = (update: (current: TripData) => TripData, recordUndo = true) => {
+    if (recordUndo) {
+      undoStackRef.current = [...undoStackRef.current.slice(-29), trip];
+      redoStackRef.current = [];
+      setHistoryVersion((v) => v + 1);
+    }
     if (isPreviewingShared) {
       setPreviewTrip((current) => current && update(current));
     } else {
@@ -496,6 +508,68 @@ export default function App() {
       );
     }
   };
+
+  const canUndo = historyVersion >= 0 && undoStackRef.current.length > 0;
+  const canRedo = historyVersion >= 0 && redoStackRef.current.length > 0;
+
+  const handleUndo = useLatestCallback(() => {
+    const prev = undoStackRef.current.pop();
+    if (!prev) return;
+    redoStackRef.current = [...redoStackRef.current.slice(-29), trip];
+    setHistoryVersion((v) => v + 1);
+    setTrip(() => prev, false);
+    showToast(t('timeline.undoneToast'));
+  });
+
+  const handleRedo = useLatestCallback(() => {
+    const next = redoStackRef.current.pop();
+    if (!next) return;
+    undoStackRef.current = [...undoStackRef.current.slice(-29), trip];
+    setHistoryVersion((v) => v + 1);
+    setTrip(() => next, false);
+    showToast(t('timeline.redoneToast'));
+  });
+
+  // Reset undo history when switching to a completely different trip entry.
+  const activeTripKey = isPreviewingShared ? 'preview' : activeEntry.id;
+  const prevTripKeyRef = useRef(activeTripKey);
+  if (prevTripKeyRef.current !== activeTripKey) {
+    prevTripKeyRef.current = activeTripKey;
+    undoStackRef.current = [];
+    redoStackRef.current = [];
+  }
+
+  // Global Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y undo/redo shortcuts when not editing text fields.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key === 'z' && !event.shiftKey) {
+        if (undoStackRef.current.length === 0) return;
+        event.preventDefault();
+        handleUndo();
+      } else if (key === 'y' || (key === 'z' && event.shiftKey)) {
+        if (redoStackRef.current.length === 0) return;
+        event.preventDefault();
+        handleRedo();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleUndo, handleRedo]);
+
+  const healthReport = useMemo(() => analyzeTripHealth(trip, locale), [trip, locale]);
+  const healthIssueCount = healthReport.errors + healthReport.warnings;
 
   /** The library as another tab saved it. Saving it again would make the tabs answer each other. */
   const syncedLibraryRef = useRef<TripLibrary | null>(null);
@@ -1113,6 +1187,56 @@ export default function App() {
     showAutoSaved();
   };
 
+  const handleDuplicateItem = (source: ItineraryItem) => {
+    const copy: ItineraryItem = {
+      ...source,
+      id: generateId(),
+      completed: false,
+      flightMeta: source.flightMeta ? { ...source.flightMeta } : undefined,
+      hotelMeta: source.hotelMeta ? { ...source.hotelMeta } : undefined,
+    };
+    const index = items.findIndex((item) => item.id === source.id);
+    const next = [...items];
+    next.splice(index === -1 ? next.length : index + 1, 0, copy);
+    commitItems(next);
+    selectItem(copy);
+    showToast(t('timeline.duplicatedToast'));
+  };
+
+  const handleSortDayByTime = (day: DayNumber) => {
+    const dayStops = items.filter((item) => item.day === day);
+    const sortedDay = [...dayStops].sort((a, b) => {
+      if (!a.time && !b.time) return 0;
+      if (!a.time) return 1;
+      if (!b.time) return -1;
+      return a.time.localeCompare(b.time);
+    });
+    const others = items.filter((item) => item.day !== day);
+    const before = others.filter((item) => item.day < day);
+    const after = others.filter((item) => item.day > day);
+    commitItems([...before, ...sortedDay, ...after]);
+    showToast(t('timeline.sortedToast', { day }));
+  };
+
+  const handleAddChecklistBatch = (entries: { text: string; category: ChecklistCategory }[]) => {
+    const existing = new Set(trip.checklist.map((item) => item.text.trim().toLowerCase()));
+    const fresh = entries.filter((entry) => !existing.has(entry.text.trim().toLowerCase()));
+    if (fresh.length === 0) {
+      showToast(t('checklist.presetAlreadyAllToast'), 'info');
+      return;
+    }
+    updateChecklist((checklist) => [
+      ...checklist,
+      ...fresh.map((entry) => ({
+        id: generateId('check'),
+        text: entry.text,
+        category: entry.category,
+        checked: false,
+      })),
+    ]);
+    showToast(t('checklist.presetAddedToast', { count: fresh.length }));
+  };
+
   // ---------------------------------------------------------------------------
   // Picking a spot on the map
   // ---------------------------------------------------------------------------
@@ -1366,10 +1490,12 @@ export default function App() {
     onDeleteDay: useLatestCallback(handleDeleteDay),
     onAddItem: useLatestCallback(handleAddItem),
     onEditItem: useLatestCallback((item: ItineraryItem) => openEditor('edit', item)),
+    onDuplicateItem: useLatestCallback(handleDuplicateItem),
     onDeleteItem: useLatestCallback(handleDeleteItem),
     onMoveItem: useLatestCallback(handleMoveItem),
     onMoveItemToDay: useLatestCallback(handleMoveItemToDay),
     onReorderItem: useLatestCallback(handleReorderItem),
+    onSortDayByTime: useLatestCallback(handleSortDayByTime),
     onToggleComplete: useLatestCallback(handleToggleComplete),
     onUpdateTripMeta: useLatestCallback(handleUpdateTripMeta),
     onUpdateTravelers: useLatestCallback(handleUpdateTravelers),
@@ -1384,6 +1510,7 @@ export default function App() {
         { id: generateId('check'), text, category, checked: false },
       ]),
     ),
+    onAddChecklistBatch: useLatestCallback(handleAddChecklistBatch),
     onDeleteChecklist: useLatestCallback((id: string) =>
       updateChecklist((checklist) => checklist.filter((entry) => entry.id !== id)),
     ),
@@ -1396,6 +1523,13 @@ export default function App() {
     onOpenShare: useLatestCallback(openShare),
     onOpenLibrary: useLatestCallback(openLibrary),
     onOpenPrint: useLatestCallback(openPrint),
+    onOpenHub: useLatestCallback(() => {
+      setIsTourPlaying(false);
+      setHubOpen(true);
+    }),
+    onOpenTaxiCard: useLatestCallback((item: ItineraryItem) => setTaxiCardItem(item)),
+    onUndo: handleUndo,
+    onRedo: handleRedo,
     onNotify: useLatestCallback((message: string, tone?: ToastTone) => showToast(message, tone)),
     onClosePanel: useLatestCallback(() => togglePanel(false)),
   } satisfies Partial<ItineraryPanelProps>;
@@ -1515,6 +1649,9 @@ export default function App() {
             weatherSnapshot={weatherSnapshot}
             weatherHourIndex={weatherHourIndex}
             activePass={activePass}
+            healthIssueCount={healthIssueCount}
+            canUndo={canUndo}
+            canRedo={canRedo}
             activeTab={activeTab}
             onTabChange={setActiveTab}
           />
@@ -1690,6 +1827,23 @@ export default function App() {
       {templatesOpen && (
         <TemplateDialog onApply={handleApplyTemplate} onClose={() => setTemplatesOpen(false)} />
       )}
+
+      <TripHubModal
+        isOpen={hubOpen}
+        trip={trip}
+        onClose={() => setHubOpen(false)}
+        onSortDayByTime={handleSortDayByTime}
+        onEditItem={(item) => openEditor('edit', item)}
+        onSelectItem={selectItem}
+        onAddHotel={() => handleAddItem(undefined, 'hotel')}
+        onOpenTaxiCard={(item) => {
+          setHubOpen(false);
+          setTaxiCardItem(item);
+        }}
+        onCopied={() => showToast(t('hub.copied'))}
+      />
+
+      <TaxiCardDialog item={taxiCardItem} onClose={() => setTaxiCardItem(null)} />
 
       {shareModalOpen && (
         <LazyView

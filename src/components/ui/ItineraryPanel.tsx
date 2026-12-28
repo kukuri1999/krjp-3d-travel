@@ -3,8 +3,11 @@ import type { DragEvent, FormEvent, ReactNode } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
   CalendarDays,
+  CarTaxiFront,
   Check,
+  CopyPlus,
   GripVertical,
   Link2,
   MapPin,
@@ -12,7 +15,11 @@ import {
   Pencil,
   Plus,
   Printer,
+  Redo2,
+  Search,
+  ShieldCheck,
   Trash2,
+  Undo2,
   X,
 } from 'lucide-react';
 import {
@@ -26,6 +33,7 @@ import type { TransitPass } from '../../data/transitPasses';
 import { localizedLabel, useLocale } from '../../i18n/LocaleContext';
 import type { TranslateFn } from '../../i18n/LocaleContext';
 import type {
+  CategoryType,
   DayNumber,
   FlightMeta,
   HotelMeta,
@@ -74,6 +82,7 @@ export interface ItineraryPanelProps
     BudgetPanelProps,
     | 'onToggleChecklist'
     | 'onAddChecklist'
+    | 'onAddChecklistBatch'
     | 'onDeleteChecklist'
     | 'onExportJson'
     | 'onImportJson'
@@ -93,6 +102,10 @@ export interface ItineraryPanelProps
   weatherHourIndex?: number;
   /** Active IC card or rail pass to show per-stop coverage chips. */
   activePass?: TransitPass | null;
+  /** Number of errors/warnings detected by the trip health inspector. */
+  healthIssueCount?: number;
+  canUndo?: boolean;
+  canRedo?: boolean;
   activeTab: PanelTab;
   onTabChange: (tab: PanelTab) => void;
   onSelectDay: (day: DayNumber | 'all') => void;
@@ -103,16 +116,22 @@ export interface ItineraryPanelProps
   onInspectInDetailMap: (day: DayNumber | 'all', item?: ItineraryItem) => void;
   onAddItem: (defaultDay?: DayNumber, kind?: ItemKind) => void;
   onEditItem: (item: ItineraryItem) => void;
+  onDuplicateItem?: (item: ItineraryItem) => void;
   onDeleteItem: (id: string) => void;
   onMoveItem: (id: string, direction: 'up' | 'down') => void;
   onMoveItemToDay: (id: string, day: DayNumber) => void;
   /** `targetIndexInDay` is the position among the other stops of the target day. */
   onReorderItem: (draggedId: string, targetDay: DayNumber, targetIndexInDay: number) => void;
+  onSortDayByTime?: (day: DayNumber) => void;
   onToggleComplete: (id: string) => void;
   onUpdateTripMeta: (patch: Partial<TripMeta>) => void;
   onUpdateTravelers: (travelers: number) => void;
   onOpenLibrary: () => void;
   onOpenPrint: () => void;
+  onOpenHub?: () => void;
+  onOpenTaxiCard?: (item: ItineraryItem) => void;
+  onUndo?: () => void;
+  onRedo?: () => void;
   onNotify?: (message: string, tone?: 'info' | 'success' | 'error') => void;
   /** Replaces the trip with a template. */
   onSelectTemplate: (templateId: TripTemplateId) => void;
@@ -238,6 +257,7 @@ export function ItineraryPanel(props: ItineraryPanelProps) {
             onOpenPrint={props.onOpenPrint}
             onToggleChecklist={props.onToggleChecklist}
             onAddChecklist={props.onAddChecklist}
+            onAddChecklistBatch={props.onAddChecklistBatch}
             onDeleteChecklist={props.onDeleteChecklist}
             onExportJson={props.onExportJson}
             onImportJson={props.onImportJson}
@@ -257,19 +277,31 @@ export function ItineraryPanel(props: ItineraryPanelProps) {
 function PanelHeader({
   trip,
   tripCount,
+  healthIssueCount = 0,
+  canUndo = false,
+  canRedo = false,
   onUpdateTripMeta,
   onOpenLibrary,
   onOpenPrint,
   onOpenShare,
+  onOpenHub,
+  onUndo,
+  onRedo,
   onClosePanel,
 }: Pick<
   ItineraryPanelProps,
   | 'trip'
   | 'tripCount'
+  | 'healthIssueCount'
+  | 'canUndo'
+  | 'canRedo'
   | 'onUpdateTripMeta'
   | 'onOpenLibrary'
   | 'onOpenPrint'
   | 'onOpenShare'
+  | 'onOpenHub'
+  | 'onUndo'
+  | 'onRedo'
   | 'onClosePanel'
 >) {
   const { t } = useLocale();
@@ -303,6 +335,50 @@ function PanelHeader({
         >
           <span aria-hidden>📚</span> {t('library.button')} ({tripCount})
         </button>
+        {onUndo && (
+          <button
+            type="button"
+            disabled={!canUndo}
+            onClick={onUndo}
+            aria-label={t('timeline.undo')}
+            title={t('timeline.undo')}
+            className={ICON_BUTTON}
+          >
+            <Undo2 className="size-4" aria-hidden />
+          </button>
+        )}
+        {onRedo && (
+          <button
+            type="button"
+            disabled={!canRedo}
+            onClick={onRedo}
+            aria-label={t('timeline.redo')}
+            title={t('timeline.redo')}
+            className={ICON_BUTTON}
+          >
+            <Redo2 className="size-4" aria-hidden />
+          </button>
+        )}
+        {onOpenHub && (
+          <button
+            type="button"
+            onClick={onOpenHub}
+            aria-label={t('hub.button')}
+            title={t('hub.title')}
+            aria-haspopup="dialog"
+            className={`relative ${ICON_BUTTON}`}
+          >
+            <ShieldCheck
+              className={`size-4 ${healthIssueCount > 0 ? 'text-amber-600' : 'text-emerald-600'}`}
+              aria-hidden
+            />
+            {healthIssueCount > 0 && (
+              <span className="absolute top-1 right-1 grid min-w-4 place-items-center rounded-full bg-amber-500 px-1 text-[10px] leading-4 font-extrabold text-white tabular-nums">
+                {healthIssueCount}
+              </span>
+            )}
+          </button>
+        )}
         <button
           type="button"
           onClick={onOpenPrint}
@@ -480,12 +556,22 @@ function Timeline(props: ItineraryPanelProps) {
   const { locale, t } = useLocale();
   const tabsRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<CategoryType | 'all'>('all');
 
   const days = Array.from({ length: trip.dayCount }, (_, index) => index + 1);
   const showAll = selectedDay === 'all';
   const isTripEmpty = trip.items.length === 0;
   const allItems = sortItemsByDayAndOrder(trip.items);
-  const visibleItems = allItems.filter((item) => showAll || item.day === selectedDay);
+  const dayScopedItems = allItems.filter((item) => showAll || item.day === selectedDay);
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const isFiltered = normalizedQuery !== '' || categoryFilter !== 'all';
+  const visibleItems = dayScopedItems.filter((item) => {
+    if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
+    if (!normalizedQuery) return true;
+    const hay = `${item.title} ${item.locationName} ${item.memo} ${item.routeSummary ?? ''}`.toLowerCase();
+    return hay.includes(normalizedQuery);
+  });
   const subtotal = visibleItems.reduce(
     (sum, item) => sum + toKRW(item.cost, item.currency, trip.exchangeRate),
     0,
@@ -634,6 +720,7 @@ function Timeline(props: ItineraryPanelProps) {
             trip={trip}
             onUpdateTripMeta={props.onUpdateTripMeta}
             onDeleteDay={props.onDeleteDay}
+            onSortDayByTime={props.onSortDayByTime}
             onInspectInDetailMap={onInspectInDetailMap}
           />
         ) : (
@@ -659,6 +746,66 @@ function Timeline(props: ItineraryPanelProps) {
             <strong className="text-slate-900">{formatKRW(subtotal)}</strong>
           </p>
           <QuickAddButtons onAdd={(kind) => onAddItem(showAll ? undefined : selectedDay, kind)} />
+          {trip.items.length >= 4 && (
+            <div className="space-y-1.5 pt-0.5">
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-slate-400"
+                  aria-hidden
+                />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  aria-label={t('timeline.searchPlaceholder')}
+                  placeholder={t('timeline.searchPlaceholder')}
+                  className={`h-8 w-full rounded-xl border border-slate-200/90 bg-white/90 pr-7 pl-8 text-xs font-medium text-slate-800 placeholder:text-slate-400 ${FOCUS_RING}`}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label={t('timeline.clearFilter')}
+                    className="absolute top-1/2 right-1.5 grid size-5 -translate-y-1/2 place-items-center rounded-full text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+                  >
+                    <X className="size-3" aria-hidden />
+                  </button>
+                )}
+              </div>
+              <div className="flex gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none]">
+                {(
+                  [
+                    { key: 'all', label: t('timeline.filterAll') },
+                    { key: 'flight', label: '✈️' },
+                    { key: 'hotel', label: '🏨' },
+                    { key: 'food', label: '🍜' },
+                    { key: 'sightseeing', label: '🏯' },
+                    { key: 'onsen', label: '♨️' },
+                    { key: 'shopping', label: '🛍️' },
+                    { key: 'move', label: '🚆' },
+                  ] as const
+                ).map(({ key, label }) => {
+                  const active = categoryFilter === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={active}
+                      title={key === 'all' ? label : localizedLabel(CATEGORY_META[key], locale)}
+                      onClick={() => setCategoryFilter(key)}
+                      className={`h-6 shrink-0 rounded-full border px-2 text-[11px] font-bold transition-colors ${FOCUS_RING} ${
+                        active
+                          ? 'border-slate-800 bg-slate-800 text-white'
+                          : 'border-slate-200 bg-white/80 text-slate-600 hover:border-slate-300 hover:bg-white'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -674,7 +821,24 @@ function Timeline(props: ItineraryPanelProps) {
           />
         )}
         {!isTripEmpty && visibleItems.length === 0 && (
-          <EmptyCard>{t('day.emptyHint')}</EmptyCard>
+          <EmptyCard
+            actions={
+              isFiltered ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setCategoryFilter('all');
+                  }}
+                  className={`min-h-9 rounded-xl bg-slate-800 px-3.5 text-xs font-bold text-white hover:bg-slate-900 ${FOCUS_RING}`}
+                >
+                  {t('timeline.clearFilter')}
+                </button>
+              ) : undefined
+            }
+          >
+            {isFiltered ? t('timeline.noMatches') : t('day.emptyHint')}
+          </EmptyCard>
         )}
 
         {(isTripEmpty ? [] : showAll ? days : [selectedDay]).map((day) => {
@@ -826,10 +990,11 @@ function DayCaption({
   trip,
   onUpdateTripMeta,
   onDeleteDay,
+  onSortDayByTime,
   onInspectInDetailMap,
 }: { day: DayNumber } & Pick<
   ItineraryPanelProps,
-  'trip' | 'onUpdateTripMeta' | 'onDeleteDay' | 'onInspectInDetailMap'
+  'trip' | 'onUpdateTripMeta' | 'onDeleteDay' | 'onSortDayByTime' | 'onInspectInDetailMap'
 >) {
   const { t } = useLocale();
   const [draft, setDraft] = useState<string | null>(null);
@@ -894,6 +1059,17 @@ function DayCaption({
           <Pencil className="size-3.5" aria-hidden />
         </button>
         <span className="flex-1" />
+        {onSortDayByTime && dayItemCount >= 2 && (
+          <button
+            type="button"
+            onClick={() => onSortDayByTime(day)}
+            aria-label={t('timeline.sortByTime')}
+            title={t('timeline.sortByTime')}
+            className={ICON_BUTTON}
+          >
+            <ArrowUpDown className="size-3.5" aria-hidden />
+          </button>
+        )}
         {trip.dayCount > 1 && (
           // One element for both states, so focus survives the first press and blur cancels.
           <button
@@ -1091,10 +1267,12 @@ interface StopCardProps
     | 'onSelectItem'
     | 'onInspectInDetailMap'
     | 'onEditItem'
+    | 'onDuplicateItem'
     | 'onDeleteItem'
     | 'onMoveItem'
     | 'onMoveItemToDay'
     | 'onToggleComplete'
+    | 'onOpenTaxiCard'
     | 'weatherMode'
     | 'manualWeather'
     | 'weatherSnapshot'
@@ -1128,10 +1306,12 @@ function StopCard({
   onSelectItem,
   onInspectInDetailMap,
   onEditItem,
+  onDuplicateItem,
   onDeleteItem,
   onMoveItem,
   onMoveItemToDay,
   onToggleComplete,
+  onOpenTaxiCard,
   weatherMode,
   manualWeather,
   weatherSnapshot,
@@ -1336,17 +1516,34 @@ function StopCard({
         </div>
       )}
 
-      {isSelected && mapMode === '3d' && (
-        <button
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            onInspectInDetailMap(item.day, item);
-          }}
-          className={`mt-2 ${DETAIL_BUTTON}`}
-        >
-          <span aria-hidden>🗺️</span> {NEARBY_DETAIL[locale]}
-        </button>
+      {isSelected && (mapMode === '3d' || onOpenTaxiCard) && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {mapMode === '3d' && (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onInspectInDetailMap(item.day, item);
+              }}
+              className={DETAIL_BUTTON}
+            >
+              <span aria-hidden>🗺️</span> {NEARBY_DETAIL[locale]}
+            </button>
+          )}
+          {onOpenTaxiCard && (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpenTaxiCard(item);
+              }}
+              className={`flex h-8 shrink-0 items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2.5 text-xs font-extrabold whitespace-nowrap text-slate-900 transition-colors hover:bg-amber-200 ${FOCUS_RING}`}
+            >
+              <CarTaxiFront className="size-3.5" aria-hidden />
+              {t('taxi.button')}
+            </button>
+          )}
+        </div>
       )}
 
       <div className="mt-1.5 -mb-1 flex min-h-9 items-center justify-between gap-2">
@@ -1422,6 +1619,17 @@ function StopCard({
           >
             <Pencil className="size-4" aria-hidden />
           </button>
+          {onDuplicateItem && (
+            <button
+              type="button"
+              onClick={() => onDuplicateItem(item)}
+              aria-label={`${item.title} · ${t('timeline.duplicateItem')}`}
+              title={t('timeline.duplicateItem')}
+              className={ICON_BUTTON}
+            >
+              <CopyPlus className="size-4" aria-hidden />
+            </button>
+          )}
           {/* One element for both states, so focus survives the first press and blur cancels. */}
           <button
             type="button"

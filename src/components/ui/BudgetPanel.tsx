@@ -44,6 +44,7 @@ export interface BudgetPanelProps {
   onUpdateTravelers: (travelers: number) => void;
   onToggleChecklist: (id: string) => void;
   onAddChecklist: (text: string, category: ChecklistCategory) => void;
+  onAddChecklistBatch?: (items: { text: string; category: ChecklistCategory }[]) => void;
   onDeleteChecklist: (id: string) => void;
   onExportJson: () => void;
   onImportJson: (file: File) => void;
@@ -776,13 +777,113 @@ export function TemplateDialog({
 // Checklist
 // ---------------------------------------------------------------------------
 
+const PACKING_PRESETS: {
+  id: string;
+  labelKey: 'checklist.presetJapan' | 'checklist.presetKorea' | 'checklist.presetOnsen' | 'checklist.presetFlight';
+  items: Record<Locale, { text: string; category: ChecklistCategory }[]>;
+}[] = [
+  {
+    id: 'japan',
+    labelKey: 'checklist.presetJapan',
+    items: {
+      ko: [
+        { text: 'Visit Japan Web 입국·세관 QR 등록', category: 'docs' },
+        { text: '110V 돼지코 어댑터 (일본용)', category: 'transit' },
+        { text: '동전지갑 · 현금 엔화 (소도시/현금전용 식당)', category: 'etc' },
+        { text: 'Suica / ICOCA / 모바일 교통카드 충전', category: 'transit' },
+      ],
+      en: [
+        { text: 'Visit Japan Web immigration & customs QR', category: 'docs' },
+        { text: 'Type-A power adapter (100V Japan)', category: 'transit' },
+        { text: 'Coin pouch & JPY cash (cash-only spots)', category: 'etc' },
+        { text: 'Suica / ICOCA / Apple Wallet transit card', category: 'transit' },
+      ],
+      ja: [
+        { text: 'パスポート・ホテル予約確認書', category: 'docs' },
+        { text: 'Suica / ICOCA / 交通系ICカードチャージ', category: 'transit' },
+        { text: '現金・小銭入れ（現金のみのお店用）', category: 'etc' },
+        { text: 'モバイルバッテリー・充電ケーブル', category: 'transit' },
+      ],
+    },
+  },
+  {
+    id: 'korea',
+    labelKey: 'checklist.presetKorea',
+    items: {
+      ko: [
+        { text: '티머니 / 후불교통카드 확인', category: 'transit' },
+        { text: '네이버지도 · 카카오맵 오프라인 저장', category: 'transit' },
+        { text: '보조배터리 · 220V 충전기', category: 'etc' },
+      ],
+      en: [
+        { text: 'K-ETA / Q-CODE check (if applicable)', category: 'docs' },
+        { text: 'T-money / WOWPASS transit card', category: 'transit' },
+        { text: 'Naver Map / KakaoMap + Type-C/F 220V plug', category: 'transit' },
+        { text: 'KRW cash for street markets', category: 'etc' },
+      ],
+      ja: [
+        { text: 'K-ETA・電子入国申告書（必要時）', category: 'docs' },
+        { text: 'T-money / WOWPASS 交通カード', category: 'transit' },
+        { text: 'SE/Cタイプ変換プラグ（韓国220V用）', category: 'transit' },
+        { text: 'NAVERマップ / KakaoMap インストール', category: 'transit' },
+      ],
+    },
+  },
+  {
+    id: 'onsen',
+    labelKey: 'checklist.presetOnsen',
+    items: {
+      ko: [
+        { text: '작은 손수건 · 헤어밴드 (온천용)', category: 'clothes' },
+        { text: '보습 로션 · 립밤', category: 'clothes' },
+        { text: '핫팩 · 방풍 아우터 · 접이식 우산', category: 'clothes' },
+      ],
+      en: [
+        { text: 'Small hand towel & hair tie (onsen)', category: 'clothes' },
+        { text: 'Moisturizer & lip balm', category: 'clothes' },
+        { text: 'Heat packs, windproof layer & compact umbrella', category: 'clothes' },
+      ],
+      ja: [
+        { text: 'ハンドタオル・ヘアゴム（温泉用）', category: 'clothes' },
+        { text: '保湿クリーム・リップクリーム', category: 'clothes' },
+        { text: '防寒アウター・折りたたみ傘', category: 'clothes' },
+      ],
+    },
+  },
+  {
+    id: 'flight',
+    labelKey: 'checklist.presetFlight',
+    items: {
+      ko: [
+        { text: '여권 (유효기간 6개월 이상 확인)', category: 'docs' },
+        { text: '해외 여행자 보험 가입 증서', category: 'docs' },
+        { text: 'eSIM / 로밍 개통 확인', category: 'transit' },
+        { text: '보조배터리 (기내 반입 필수 · 위탁 불가)', category: 'etc' },
+      ],
+      en: [
+        { text: 'Passport (6+ months validity)', category: 'docs' },
+        { text: 'Travel insurance policy', category: 'docs' },
+        { text: 'eSIM / pocket Wi-Fi activation', category: 'transit' },
+        { text: 'Power bank (carry-on bag only)', category: 'etc' },
+      ],
+      ja: [
+        { text: 'パスポート（残存有効期間を確認）', category: 'docs' },
+        { text: '海外旅行保険の加入証書', category: 'docs' },
+        { text: 'eSIM / ポケットWi-Fi 設定確認', category: 'transit' },
+        { text: 'モバイルバッテリー（機内持ち込み必須）', category: 'etc' },
+      ],
+    },
+  },
+];
+
 function ChecklistView({
   trip,
   onToggleChecklist,
   onAddChecklist,
+  onAddChecklistBatch,
   onDeleteChecklist,
 }: BudgetPanelProps) {
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
   const [text, setText] = useState('');
   const [category, setCategory] = useState<ChecklistCategory>('docs');
 
@@ -812,6 +913,26 @@ function ChecklistView({
         </div>
         <Bar ratio={total > 0 ? done / total : 0} color="#10b981" />
       </section>
+
+      {onAddChecklistBatch && (
+        <section className={CARD}>
+          <p className="mb-2 text-xs font-bold text-slate-700">
+            <span aria-hidden>✨</span> {t('checklist.presetsTitle')}
+          </p>
+          <div className="grid grid-cols-2 gap-1.5">
+            {PACKING_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => onAddChecklistBatch(preset.items[locale])}
+                className={`flex min-h-9 items-center justify-center rounded-xl border border-slate-200 bg-slate-50/80 px-2 text-xs font-bold whitespace-nowrap text-slate-800 transition-colors hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-900 ${FOCUS_RING}`}
+              >
+                + {t(preset.labelKey)}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       <form onSubmit={handleSubmit} className={`${CARD} space-y-2`}>
         <input
