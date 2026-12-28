@@ -66,6 +66,7 @@ import type {
   WeatherCondition,
   WeatherMode,
 } from '../../utils/weather';
+import { ContextualBookingBar } from './AffiliateLinks';
 import { BudgetPanel, TemplateList } from './BudgetPanel';
 import type { BudgetPanelProps } from './BudgetPanel';
 import type { ItemKind } from './ItemModal';
@@ -216,8 +217,10 @@ export function ItineraryPanel(props: ItineraryPanelProps) {
 
   return (
     <aside
+      id="itinerary-panel"
+      tabIndex={-1}
       aria-label={t('panel.label')}
-      className="flex h-full w-full flex-col overflow-hidden rounded-3xl border border-white/70 bg-white/88 text-slate-700 shadow-2xl backdrop-blur-xl"
+      className="flex h-full w-full flex-col overflow-hidden rounded-3xl border border-white/70 bg-white/88 text-slate-700 shadow-2xl outline-none backdrop-blur-xl"
     >
       <PanelHeader {...props} />
 
@@ -1544,6 +1547,14 @@ function StopCard({
             </button>
           )}
         </div>
+      )}
+      {isSelected && (
+        <ContextualBookingBar
+          item={item}
+          tripStartDate={trip.startDate}
+          travelers={trip.travelers}
+          className="mt-2"
+        />
       )}
 
       <div className="mt-1.5 -mb-1 flex min-h-9 items-center justify-between gap-2">

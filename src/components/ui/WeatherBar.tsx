@@ -1,4 +1,6 @@
+import { useEffect } from 'react';
 import { Pause, Play, RefreshCw, X } from 'lucide-react';
+import { useLatestCallback } from '../../hooks/useLatestCallback';
 import { useLocale } from '../../i18n/LocaleContext';
 import type { Locale } from '../../types/trip';
 import {
@@ -79,6 +81,21 @@ const ACTION_IDLE = 'border-slate-200 bg-white text-slate-700 hover:border-slate
 export function WeatherBar(props: WeatherBarProps) {
   const { isOpen, weatherMode, manualWeather, onClose, onChangeMode, onChangeManualWeather } = props;
   const { locale, t } = useLocale();
+  const close = useLatestCallback(onClose);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      // In a dialog or an inline form, Escape only leaves that.
+      if (document.querySelector('dialog[open]')) return;
+      if (event.target instanceof Element && event.target.closest('form')) return;
+      close();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, close]);
+
   if (!isOpen) return null;
 
   return (

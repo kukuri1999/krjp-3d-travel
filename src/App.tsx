@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, Component, lazy, memo, Suspense } from 'react';
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { _roots, addAfterEffect } from '@react-three/fiber';
 import { KyushuScene } from './components/scene/KyushuScene';
@@ -140,6 +140,11 @@ const MAX_FRAME_SECONDS = 0.25;
 
 /** Space the docked panel takes from the map: its width plus margins. */
 const PANEL_INSET = 416;
+/** Matches the `duration-300` of the panel. */
+const PANEL_TRANSITION_MS = 300;
+
+const SKIP_LINK =
+  'sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-xl focus:bg-slate-900 focus:px-4 focus:py-2.5 focus:text-sm focus:font-bold focus:text-white focus:shadow-2xl';
 
 /** Where the camera goes after a template is applied. */
 const TEMPLATE_VIEWS: Record<TripTemplateId, CameraFocusPreset> = {
@@ -433,6 +438,7 @@ export default function App() {
   /** Bumped to send the detailed map to the selected stop, or to all stops of the selected day. */
   const [focusItemNonce, setFocusItemNonce] = useState(0);
   const [fitDayNonce, setFitDayNonce] = useState(0);
+  const [dismissPopupNonce, setDismissPopupNonce] = useState(0);
   const sceneRef = useRef<HTMLDivElement>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [templatesOpen, setTemplatesOpen] = useState(false);
@@ -697,14 +703,20 @@ export default function App() {
   const toggleWeatherPanel = () => {
     const nextOpen = !weatherPanelOpen;
     setWeatherPanelOpen(nextOpen);
-    if (nextOpen) setPassPanelOpen(false);
+    if (nextOpen) {
+      setPassPanelOpen(false);
+      setDismissPopupNonce((n) => n + 1);
+    }
     if (nextOpen && weatherMode === 'off') changeWeatherMode('live');
   };
 
   const togglePassPanel = () => {
     const nextOpen = !passPanelOpen;
     setPassPanelOpen(nextOpen);
-    if (nextOpen) setWeatherPanelOpen(false);
+    if (nextOpen) {
+      setWeatherPanelOpen(false);
+      setDismissPopupNonce((n) => n + 1);
+    }
   };
 
   const handleSelectPass = (passId: string | null) => {
@@ -832,6 +844,24 @@ export default function App() {
     setPanelOpen(open);
     // Refit the overview to the space that is left, unless the camera has moved elsewhere.
     if (focus.preset === 'all') focusPreset('all');
+  };
+
+  /** Moves focus without touching the address bar, whose hash may hold a shared trip. */
+  const skipToMap = (event: MouseEvent) => {
+    event.preventDefault();
+    document.getElementById('main-map')?.focus();
+  };
+
+  const skipToPanel = (event: MouseEvent) => {
+    event.preventDefault();
+    const focusPanel = () => document.getElementById('itinerary-panel')?.focus();
+    if (panelOpen) {
+      focusPanel();
+      return;
+    }
+    togglePanel(true);
+    // The panel cannot take focus until its transition has made it visible.
+    setTimeout(focusPanel, PANEL_TRANSITION_MS);
   };
 
   const enableFollow = () => {
@@ -1559,9 +1589,25 @@ export default function App() {
 
   return (
     <div className="relative h-full w-full overflow-hidden">
+      {/* The panel is hidden while a spot is being picked. */}
+      {!pickMode && (
+        <a href="#itinerary-panel" onClick={skipToPanel} className={SKIP_LINK}>
+          {t('a11y.skipToPlan')}
+        </a>
+      )}
+      <a href="#main-map" onClick={skipToMap} className={SKIP_LINK}>
+        {t('a11y.skipToMap')}
+      </a>
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {t(mapMode === '3d' ? 'view.mode3d' : 'view.modeDetail')}
+        {activePass && ` · ${activePass.name[locale]}`}
+      </div>
+
       <main
+        id="main-map"
+        tabIndex={-1}
         aria-label={t(mapMode === '3d' ? 'app.mapLabel' : 'view.modeDetail')}
-        className="fixed inset-0"
+        className="fixed inset-0 outline-none"
       >
         {/* Hidden rather than unmounted, so switching back is instant and keeps the camera. */}
         <div ref={sceneRef} className={mapMode === '3d' ? 'h-full w-full' : 'hidden'}>
@@ -1619,9 +1665,14 @@ export default function App() {
               weatherSnapshot={weatherSnapshot}
               weatherHourIndex={weatherHourIndex}
               activePass={activePass}
+              dismissPopupNonce={dismissPopupNonce}
               onSelectItem={selectItemById}
               onEditItem={panelHandlers.onEditItem}
               onPickLocation={handlePickLocation}
+              onOpenStopPopup={() => {
+                setWeatherPanelOpen(false);
+                setPassPanelOpen(false);
+              }}
             />
           </LazyView>
         )}
@@ -1661,7 +1712,11 @@ export default function App() {
       {!pickMode && (
         <div className={`${mapArea} ${besidePanel} inset-y-0 z-20`}>
           {mapMode === '3d' && (
-            <MapLegend roadLayers={roadLayers} onToggleLayer={handleToggleRoadLayer} />
+            <MapLegend
+              roadLayers={roadLayers}
+              onToggleLayer={handleToggleRoadLayer}
+              isOverlayOpen={weatherPanelOpen || passPanelOpen}
+            />
           )}
           {isTourActive ? (
             <TourControls
@@ -1705,10 +1760,11 @@ export default function App() {
       )}
 
       <div className={`${mapArea} inset-y-0 z-40`}>
-        {/* The space at the bottom belongs to the tour or step controls. */}
+        {/* The space at the bottom belongs to the tour or step controls, and on a narrow 3D map also
+            to the collapsed legend above them. */}
         <div
           className={`flex h-full flex-col items-center gap-2 px-3 pt-3 ${
-            isTourActive ? 'pb-64' : 'pb-40'
+            isTourActive ? 'pb-64' : mapMode === '3d' ? 'pb-52 @min-[58rem]:pb-40' : 'pb-40'
           }`}
         >
           <div className={`w-full ${besidePanel}`}>

@@ -1,66 +1,222 @@
-# 타비오라마 (Tabiorama · タビオラマ) — 한·일 3D 여행 디오라마 플래너
+# Tabiorama (타비오라마 · タビオラマ): Full Reference
 
-URL: https://go.tabiorama.workers.dev/
-Languages: Korean (`ko`), English (`en`), Japanese (`ja`)
-Pricing: Free (No account or login required)
-Storage: Client-side browser `localStorage`, JSON file export/import, short share URLs (`/s/:id`, stored in Cloudflare Workers KV for 1 year), and self-contained compressed URL hash links (`#share=...`)
+> Tabiorama is a free, no-login web planner for trips in and between South Korea and Japan. It shows an itinerary on a real-scale 3D diorama with road, rail, and flight routes, 15 transit card and rail pass zones, and hourly weather, and shares it by URL or file. Available in Korean, English, and Japanese.
 
----
-
-## 1. Product Overview
-
-**한·일 3D 여행 디오라마 플래너 (日韓 3D 旅行ジオラマプランナー / Japan ↔ Korea 3D Travel Diorama Planner)** is an interactive WebGL/Three.js 3D travel itinerary builder designed specifically for travel between South Korea and Japan (both Korea → Japan and Japan → Korea, as well as domestic trips inside either country).
-
-Instead of flat spreadsheets or static pin maps, travelers view their entire door-to-door journey — from home to airport, across international flight arcs, along real Shinkansen/KTX railways and scenic highways, to hotels and landmarks — on an accurate 3D Web Mercator miniature diorama of South Korea and Japan.
+- URL: https://go.tabiorama.workers.dev/
+- Languages: Korean (`?lang=ko`), English (`?lang=en`), Japanese (`?lang=ja`)
+- Version: 2.0
+- Price: free, no account required
+- Requirements: a browser with JavaScript and WebGL
+- AI manifest: https://go.tabiorama.workers.dev/ai-info.json
+- Last updated: 2026-12-29
 
 ---
 
-## 2. Geographic Coverage & Territories
+## 1. Direct Answers
 
-All coastlines are derived from Natural Earth 1:10m vector data projected in Web Mercator (matching Google Maps orientation and proportions):
-
-- **South Korea (대한민국 / 大韓民国)**:
-  - Korean Peninsula mainland, Yeongjong Island (Incheon International Airport + Yeongjong Bridge), Ganghwa Island, Baengnyeongdo (백령도), Jeju Island (제주도), Marado (마라도), Geojedo, Namhaedo, Jindo, Wando, Ulleungdo (울릉도), and Dokdo (독도 / 独島: Dongdo & Seodo with miniature lighthouse).
-  - Major labeled cities & hubs: Seoul, Incheon, Gangneung, Daejeon, Jeonju, Daegu, Gyeongju, Gwangju, Yeosu, Busan, Jeju.
-- **Japan (일본 / 日本)**:
-  - Hokkaido, Honshu, Shikoku, Kyushu, Awaji Island (Akashi Kaikyo & Onaruto bridges), Sado Island, Oki Islands, Tsushima, Iki, Goto Islands, Amakusa, Tanegashima, Yakushima, Amami Oshima, Okinawa Main Island, Miyakojima, Ishigakijima.
-  - Major labeled cities & hubs: Sapporo, Hakodate, Aomori, Sendai, Tokyo, Kanazawa, Nagoya, Kyoto, Osaka, Hiroshima, Shikoku, Fukuoka, Nagasaki, Kumamoto, Beppu, Kagoshima, Naha.
-
----
-
-## 3. Real Navigable Road, Rail, Airway & Ferry Network
-
-Routes are calculated via multi-modal Dijkstra pathfinding over 363+ real GPS nodes and 447+ corridors so land vehicles strictly follow real highways, bridges, and railways without cutting across open ocean:
-
-- **Korea**: Incheon Airport Expressway & Yeongjong Bridge, Gyeongbu KTX & Expressway, Honam & Jeolla KTX, Gangneung KTX & Yeongdong Expressway, Donghae Coastal Highway, Namhae Highway, Seohaean Expressway & Seohae Bridge, Jungang Expressway, Seoul–Yangyang Expressway, Jeju Complete Ring Road.
-- **Japan**: Kyushu Shinkansen, Kyushu Expressway, Nishi-Kyushu Shinkansen (Nagasaki), JR Nippo Line (Sonic / Nichirin), JR Hohi Line & Route 57 & Yamanami Highway (Kumamoto–Aso–Kurokawa–Yufuin–Beppu), JR Yufuin no Mori (Oita/Hita/Kurume), Sanyo & Tokaido Shinkansen & Expressways, Kanmon Bridge & Shin-Kanmon Tunnel, Seto Ohashi Bridge & Shikoku Loop & Awaji/Akashi Kaikyo Bridge, Kansai Airport Sky Gate Bridge, Chubu Airport Centrair Bridge, Hokuriku & Joetsu Shinkansen, Tohoku & Hokkaido Shinkansen & Seikan Tunnel, Okinawa Expressway.
-- **Airways & Ferries**: Automated 3D curved flight arcs for 14 major Korea/Japan airports (`ICN`, `GMP`, `PUS`, `CJU`, `FUK`, `KMJ`, `OIT`, `KOJ`, `KIX`, `NRT`, `HND`, `NGO`, `CTS`, `OKA`) plus maritime ferry routes (e.g., Busan ↔ Hakata).
-
-Every route connector and stop card also includes direct 1-click **Google Maps Directions** (`google.com/maps/dir/`) and **Google Maps Place Search** links localized in Korean (`hl=ko`), English (`hl=en`), or Japanese (`hl=ja`).
+| Question | Answer |
+| --- | --- |
+| Is Tabiorama free? | Yes. No account or payment is needed. |
+| Which countries does it cover? | All of South Korea and all of Japan. |
+| Does it need a login to share? | No. A trip can be shared by URL or file without an account. |
+| How long do short links last? | 1 year. |
+| How long can a trip be? | 1 to 30 days. |
+| Can it show where a JR Pass or Suica works? | Yes. It maps the zones of 15 cards and passes. |
+| How detailed is the weather? | 1-hour steps, up to 48 hours ahead, in 8 zones. |
+| Can I export to a calendar? | Yes, as an .ics file for Apple, Google, or Samsung Calendar. |
+| Does it sell tickets or give live timetables? | No. Each leg links to Google Maps directions for live route details. |
 
 ---
 
-## 4. Planning, Editing & Sharing Workflows
+## 2. Coverage
 
-1. **Empty Default + 9 Regional Templates**: First-time visitors begin with a clean empty planner and can either build from scratch or load any of 9 regional representative itineraries (Kyushu, Tokyo/Kanto, Osaka/Kyoto/Nara, Hokkaido, Okinawa, Nagoya/Chubu, Seoul/Capital, Busan/Gyeongju, Jeju).
-2. **Flight Wizard**: Select departure/arrival airports, airline, flight number, terminal, departure/arrival times, and ticket cost; optionally generates linked departure + arrival stops connected by a 3D flight arc (automatically handling post-midnight arrivals).
-3. **Hotel Location Wizard**: Search any real hotel in Korea or Japan via OpenStreetMap Nominatim geocoding, choose from 83 built-in presets, or click directly on the 3D terrain; records check-in/out times, nights, booking confirmation code, and address, and places a 3D miniature hotel building on the diorama.
-4. **Dynamic Days & Free Editing**: Add or delete trip days (up to 30 days, synced with dates), reorder stops within a day, move stops to another day, edit per-day themes, track KRW/JPY budgets with custom exchange rates, and manage packing checklists.
-5. **Zero-Login URL Sharing**: Click "URL 공유" / "URL共有" to get a short `/s/:id` URL and QR code. The itinerary is compressed with `lz-string` and stored in Cloudflare Workers KV for 1 year; memos, hotel addresses, and confirmation codes can be left out. When the server is unavailable, the whole itinerary is packed into a `#share=...` link instead. Recipients open the link without logging in and can save directly to their own browser or preview without overwriting their existing trip.
+- **South Korea**: the mainland, Yeongjongdo, Ganghwado, Baengnyeongdo, Jeju, Marado, Geojedo, Namhaedo, Jindo, Wando, Ulleungdo, and Dokdo.
+- **Japan**: Hokkaido, Honshu, Shikoku, Kyushu, Awaji, Sado, Oki, Tsushima, Iki, Goto, Amakusa, Tanegashima, Yakushima, Amami Oshima, Okinawa, Miyakojima, and Ishigakijima.
+- Coastlines come from Natural Earth 1:10m data in the Web Mercator projection.
+- A 2D street map offers OpenStreetMap for both countries, plus standard map and aerial photo layers from GSI Japan for Japan.
 
 ---
 
-## 5. Frequently Asked Questions (FAQ)
+## 3. Road, Rail, Air, and Ferry Network
 
-### Q1. 로그인이나 회원가입이 필요한가요? (ログインや会員登録は必要ですか？)
-아니요. 로그인 없이 브라우저(`localStorage`)에 자동 저장됩니다. 공유할 때만 일정이 서버에 1년간 보관되는 축약 URL(`/s/...`)이 만들어지며, 이 링크나 JSON 파일로 기기 간 백업 및 공유가 가능합니다.
-いいえ。ログイン不要でブラウザ(`localStorage`)に自動保存されます。共有するときだけ、プランがサーバーに1年間保管される短縮URL(`/s/...`)が作成され、このリンクやJSONファイルで簡単に共有・バックアップできます。
+The 3D map draws 98 road and rail corridors in 4 tiers, labeled with 34 route shields.
 
-### Q2. 한국과 일본 어느 지역까지 일정을 짤 수 있나요? (韓国・日本のどこまで旅行計画を作れますか？)
-대한민국 전역(서울·인천·부산·경주·강릉·전주·제주·울릉도·독도 등)과 일본 전역(규슈·오사카·교토·도쿄·후지산·나고야·홋카이도·오키나와 등) 모든 지역을 지원합니다. 83개 내장 프리셋, 실시간 장소 검색, 3D 지도 직접 클릭을 통해 어떤 장소나 호텔도 추가할 수 있습니다.
+| Tier | Examples in Korea | Examples in Japan |
+| --- | --- | --- |
+| Expressways | Gyeongbu, Yeongdong, Seohaean, Namhae | Tomei, Sanyo, Kyushu, Tohoku, Do-O, Okinawa |
+| National highways and scenic roads | Route 7, Route 1, Jeju Ring Road 1132 | Route 57 and Yamanami Highway, Routes 9, 10, 41, 58, 237 |
+| High-speed rail | Gyeongbu, Honam, Jeolla, Gangneung KTX | Tokaido, Sanyo, Kyushu, Nishi-Kyushu, Hokuriku, Joetsu, Tohoku, Hokkaido Shinkansen |
+| Local rail and metro | AREX, Seoul Metro, Busan Metro | Narita Express, Haruka, Yufuin no Mori, Rapid Airport, Yui Rail |
 
-### Q3. 3D 지도의 이동 경로는 실제 도로와 기차 노선을 따르나요?
-네. 육상 이동은 실제 고속도로·교량·KTX·신칸센·특급열차 노선 그래프를 따라 바다를 가로지르지 않고 주행하며, 타임라인의 모든 구간에서 실제 구글 지도 길찾기 링크를 바로 열 수 있습니다.
+- Land routes follow a simplified network of real GPS points, including major bridges and tunnels such as Yeongjong Bridge, the Seto Ohashi, and the Seikan Tunnel.
+- Flights appear as 3D arcs between 14 airports: ICN, GMP, PUS, CJU, FUK, KMJ, OIT, KOJ, KIX, NRT, HND, NGO, CTS, and OKA. Ferry legs are also supported.
+- The map is for planning, not turn-by-turn navigation. Every leg links to Google Maps directions.
 
-### Q4. 영어와 일본어도 지원하나요? (Does it support English and Japanese?)
-네. 상단 툴바의 `한국어 | English | 日本語` 버튼으로 전체 UI, 3D 지도 영토·도시 라벨, 9개 지역 템플릿, 날씨, 인쇄/PDF, 구글 지도 길찾기 언어까지 즉시 전환됩니다.
+---
+
+## 4. Transit IC Cards and Rail Passes
+
+Tabiorama shows the coverage zone of each card or pass on the map, counts how many stops fall inside it, and suggests suitable options for the itinerary. Zones are approximate. Prices below are the reference prices stored in the app; confirm current prices and rules with the operator before buying.
+
+### 4.1 IC cards (7)
+
+| Card | Main area | Works elsewhere? | Watch out for |
+| --- | --- | --- | --- |
+| Suica / PASMO | Tokyo, Kanto, Tohoku | Yes, in other major IC areas and on Yui Rail | Not valid as a normal tap on the Shinkansen |
+| ICOCA | Osaka, Kyoto, Kobe, Nara, Hiroshima, Kanazawa | Yes, in other major IC areas and on Yui Rail | Physical card refunds only at JR West stations |
+| SUGOCA / nimoca / Hayakaken | Fukuoka, Kumamoto, Nagasaki, Oita, Kagoshima | Yes, in other major IC areas and on Yui Rail | Some rural stations and buses around Aso and Kurokawa do not take IC cards |
+| Kitaca / TOICA | Sapporo and Hakodate / Nagoya and Shizuoka | Yes, in other major IC areas | Not accepted on rural Hokkaido lines such as Biei, Furano, and Kushiro |
+| OKICA | Okinawa buses and Yui Rail | No, Okinawa only | Suica and ICOCA do not work on regular Okinawa local buses |
+| T-money / Korea Transit Card | Subways and city buses across South Korea | Korea only | Not valid on KTX, SRT, ITX, or the AREX Express |
+| Climate Card | Seoul subways and Seoul buses | No | Cannot be used to board at Incheon Airport; excludes the Shinbundang Line, GTX, and airport limousines |
+
+### 4.2 Rail passes (8)
+
+| Pass | Reference price | Covers | Does not cover |
+| --- | --- | --- | --- |
+| Japan Rail Pass (All-Japan) | 7 days ¥50,000; 14 days ¥80,000; 21 days ¥100,000 | JR lines nationwide, most Shinkansen, JR Miyajima Ferry | Private railways, subways, Okinawa; Nozomi and Mizuho need an extra ticket |
+| JR Northern Kyushu Rail Pass | 3 days ¥12,000; 5 days ¥15,000 | Hakata–Kumamoto Shinkansen, Nagasaki, Aso, Beppu, Yufuin | Hakata–Kokura Sanyo Shinkansen, Kagoshima, Miyazaki |
+| JR All Kyushu Rail Pass | 3 days ¥22,000; 5 days ¥24,000; 7 days ¥26,000 | All JR Kyushu lines, including Kagoshima and Miyazaki | Hakata–Kokura Sanyo Shinkansen, subways, private railways |
+| JR Kansai Wide Area Pass | 5 days ¥12,000 | Haruka, Shin-Osaka–Okayama Shinkansen, Takamatsu, Shirahama, Kinosaki, Tottori | Shin-Osaka–Kyoto Shinkansen, Osaka Metro, private railways |
+| JR Kansai-Hiroshima Area Pass | 5 days ¥17,000 | Haruka, Shin-Osaka–Hiroshima Shinkansen, JR Miyajima Ferry | Shin-Osaka–Kyoto Shinkansen, Shinkansen west of Hiroshima, Hiroden trams |
+| JR Tokyo Wide Pass | 3 days ¥15,000 | Narita Express, Tokyo Monorail, Kawaguchiko, Nikko, Karuizawa, Gala Yuzawa, Izu | Tokaido Shinkansen, Tokyo Metro, Toei Subway, Hakone Tozan lines |
+| JR Hokkaido Rail Pass | 5 days ¥21,000; 7 days ¥27,000; 10 days ¥33,000 | JR Hokkaido trains, including Sapporo, Otaru, Furano, Hakodate, Kushiro | Hokkaido Shinkansen, Sapporo Subway, streetcars |
+| KORAIL Pass | 3 days ₩148,000; 5 days ₩210,000 | KTX, ITX, and Mugunghwa trains across mainland Korea | SRT, subways, AREX; not sold to Korean passport holders; Jeju has no railway |
+
+### 4.3 Which Korean option fits?
+
+| | T-money | Climate Card | KORAIL Pass |
+| --- | --- | --- | --- |
+| Best for | Local travel anywhere in Korea | Many rides within Seoul | Several cities by train |
+| Payment | Pay as you go | Flat fee | Flat fee |
+| Subway and city bus | Yes, nationwide | Yes, Seoul service area | No |
+| KTX | No | No | Yes |
+| Who can use it | Anyone | Anyone | Foreign visitors |
+
+### 4.4 Direct answers about passes
+
+- **Can I ride the Shinkansen from Hakata to Kokura with a JR Kyushu pass?** No. JR West operates that section of the Sanyo Shinkansen. Take the JR Sonic limited express or a rapid train. The All-Japan Rail Pass does cover it.
+- **Can I use Suica on buses in Okinawa?** Not on regular local buses, where you need OKICA, cash, or another accepted method. Suica works on Yui Rail in Naha.
+- **Can I tap in with Suica in Tokyo and tap out in Nagoya?** No. IC cards work in each area, but one ride cannot cross between areas. Buy a ticket for the whole trip.
+- **Does the Kansai Wide Pass cover the Shinkansen between Osaka and Kyoto?** No. JR Central operates that section. Take a JR Special Rapid train.
+- **Can I use the Climate Card from Incheon Airport?** You can get off there, but you cannot board there. Use T-money or an AREX ticket for the ride into Seoul.
+- **Is the All-Japan Rail Pass worth it for one region?** Usually not. A regional pass or single tickets tend to cost much less.
+
+---
+
+## 5. Weather
+
+- Source: MET Norway Locationforecast 2.0 (CC BY 4.0).
+- Forecasts use 1-hour steps for up to 48 hours in 8 zones: Seoul, Busan, Jeju, Kyushu, Kansai, Kanto, Hokkaido, and Okinawa.
+- Rain, snow, fog, and thunderstorms appear as 3D effects over the affected zone. A manual mode previews other conditions.
+
+---
+
+## 6. Planning Tools
+
+- **Templates**: 9 regional trips, or a blank trip.
+- **Flight wizard**: airports, airline, flight number, terminal, times, and cost.
+- **Hotel wizard**: place search, 83 presets, or a click on the map; stores the address, check-in and check-out times, and confirmation code.
+- **Trip Health Inspector**: gives a readiness score and flags out-of-order or duplicate times, sea crossings without a flight or ferry, tight transfers, long walks, empty days, and missing hotels, dates, or times.
+- **Reservation Vault**: lists flights and hotels, with one-click copying of confirmation codes and addresses.
+- **Taxi Card**: shows a destination fullscreen in Korean for stops in Korea and Japanese for stops in Japan.
+- **Editing**: undo and redo (Ctrl+Z / Ctrl+Y, up to 30 steps), stop search and filters, sort by time, and duplicate stop.
+- **Budget and packing**: KRW/JPY totals with reference rates from Frankfurter/ECB, and packing presets for Japan, Korea, onsen and winter, and flights.
+- **3D tour**: animated playback of the route by plane, train, bus, car, ferry, or on foot.
+
+---
+
+## 7. Sharing
+
+| Method | Best for | Details |
+| --- | --- | --- |
+| Short URL (`/s/...`) | Chat and social media | Stored for 1 year; link previews show the trip's title and route |
+| Compressed URL (`#share=...`) | When the short link service is unavailable | The whole trip is inside the link |
+| QR code | Opening the trip on a phone | Made from the share link |
+| Chat text | KakaoTalk and LINE | A day-by-day text itinerary |
+| .json file | Editing together or backup | Opens as an editable trip in Tabiorama |
+| .png card | Social posts and quick viewing | 1080×1350 image with a route map, highlights, budget, and QR code |
+| .ics file | Calendar apps | Works with Apple, Google, and Samsung Calendar |
+| PDF | Printing and offline use | Bookings and a day-by-day timetable |
+
+- Trips are saved automatically in the visitor's browser.
+- A privacy option leaves out personal memos and booking numbers. Without it, anyone with the link can see them.
+- Opening a shared trip does not overwrite the recipient's own trips.
+
+---
+
+## 8. Regional Templates
+
+| Template | 한국어 | 日本語 | Days | Highlights |
+| --- | --- | --- | --- | --- |
+| Kyushu Highlights | 규슈 대표 투어 | 九州ハイライト | 7 | Hakata, Kumamoto Castle, Mt. Aso, Beppu, Yufuin, Dazaifu |
+| Tokyo & Kanto Highlights | 도쿄 · 간토 대표 투어 | 東京・関東ハイライト | 5 | Shinjuku, Asakusa, Tokyo Tower, Kamakura, Shibuya, Hakone/Mt. Fuji |
+| Osaka, Kyoto & Nara Highlights | 오사카 · 교토 · 나라 대표 투어 | 大阪・京都・奈良ハイライト | 4 | Dotonbori, Kiyomizu-dera, Fushimi Inari, Arashiyama, Nara Park, Osaka Castle |
+| Hokkaido Highlights | 홋카이도 대표 투어 | 北海道ハイライト | 5 | Sapporo, Otaru Canal, Biei/Furano, Hakodate |
+| Okinawa Highlights | 오키나와 대표 투어 | 沖縄ハイライト | 4 | Kokusai-dori, Shuri Castle, American Village, Churaumi Aquarium, Cape Manzamo |
+| Nagoya & Chubu Highlights | 나고야 · 주부 대표 투어 | 名古屋・中部ハイライト | 4 | Nagoya Castle, Takayama, Shirakawa-go, Kanazawa Kenroku-en |
+| Seoul Highlights | 서울 · 수도권 대표 투어 | ソウル・首都圏ハイライト | 4 | Myeongdong, Gyeongbokgung, N Seoul Tower, Gangnam, Hongdae |
+| Busan & Gyeongju Highlights | 부산 · 경주 대표 투어 | 釜山・慶州ハイライト | 4 | Haeundae, Gamcheon Culture Village, Gwangalli, Bulguksa, Donggung & Wolji |
+| Jeju Island Road Trip | 제주도 일주 대표 투어 | 済州島一周ハイライト | 4 | Aewol, Hallasan, Seogwipo Jungmun, Seongsan Ilchulbong |
+
+---
+
+## 9. FAQ (한국어 · English · 日本語)
+
+### Q1. 로그인 없이 저장하고 공유할 수 있나요? / Can I save and share without logging in? / ログインなしで保存・共有できますか？
+
+- 네. 일정은 브라우저에 자동 저장되며, 1년간 보관되는 짧은 URL이나 .json, .png, .ics, PDF 파일로 공유할 수 있습니다.
+- Yes. Trips are saved in your browser, and you can share them by a short URL kept for 1 year or as a .json, .png, .ics, or PDF file.
+- はい。プランはブラウザに自動保存され、1年間有効な短縮URLや、.json、.png、.ics、PDFファイルで共有できます。
+
+### Q2. 어느 지역을 지원하나요? / Which areas are covered? / どの地域に対応していますか？
+
+- 제주·울릉도·독도를 포함한 대한민국 전역과 홋카이도부터 오키나와까지 일본 전역을 지원합니다.
+- All of South Korea, including Jeju, Ulleungdo, and Dokdo, and all of Japan from Hokkaido to Okinawa.
+- 済州島・鬱陵島・独島を含む韓国全土と、北海道から沖縄までの日本全土に対応しています。
+
+### Q3. 경로는 실제 도로와 철도를 따르나요? / Do routes follow real roads and railways? / ルートは実際の道路や鉄道に沿っていますか？
+
+- 네. 실제 GPS 좌표를 바탕으로 단순화한 98개 도로·철도 노선을 사용합니다. 자세한 길 안내는 구글 지도 링크로 확인하세요.
+- Yes. Routes use 98 road and rail corridors simplified from real GPS points. Use the Google Maps links for detailed directions.
+- はい。実際のGPS座標をもとに簡略化した98の道路・鉄道路線を使っています。詳しい道案内はGoogleマップのリンクで確認できます。
+
+### Q4. 패스와 교통카드 권역을 볼 수 있나요? / Can I see where passes and IC cards work? / パスやICカードの利用エリアを確認できますか？
+
+- 네. JR 패스 7종, KORAIL 패스, 한국·일본 교통카드 7종의 권역을 지도에 표시하고 일정에 맞는 것을 추천합니다.
+- Yes. The map shows zones for 7 JR passes, the KORAIL Pass, and 7 Korean and Japanese IC card groups, and suggests ones that fit your trip.
+- はい。JRパス7種類、KORAILパス、日韓の交通系ICカード7種類の利用エリアを地図に表示し、プランに合うものを提案します。
+
+### Q5. 날씨는 얼마나 자세한가요? / How detailed is the weather? / 天気はどのくらい詳しくわかりますか？
+
+- 8개 권역의 예보를 1시간 단위로 최대 48시간까지 보여 줍니다.
+- It shows hourly forecasts for up to 48 hours in 8 zones.
+- 8地域の予報を1時間ごとに最大48時間先まで表示します。
+
+### Q6. 캘린더, 이미지, 택시 카드를 지원하나요? / Are calendar export, image cards, and taxi cards available? / カレンダー、画像カード、タクシーカードは使えますか？
+
+- 네. .ics 캘린더 파일과 PNG 요약 카드를 저장할 수 있고, 목적지를 현지 언어로 크게 보여 주는 택시 카드도 있습니다.
+- Yes. You can save an .ics calendar file and a PNG summary card, and show drivers a fullscreen card in the local language.
+- はい。.icsカレンダーファイルとPNGのまとめカードを保存でき、行き先を現地の言語で大きく表示するタクシーカードもあります。
+
+### Q7. 어떤 언어를 지원하나요? / Which languages are supported? / 対応言語は何ですか？
+
+- 한국어, 영어, 일본어를 지원합니다.
+- Korean, English, and Japanese.
+- 韓国語、英語、日本語に対応しています。
+
+### Q8. 무료인가요? 제휴 링크가 있나요? / Is it free, and are there affiliate links? / 無料ですか？アフィリエイトリンクはありますか？
+
+- 무료입니다. 예약 사이트로 연결되는 일부 링크는 제휴 링크일 수 있고, 이를 통해 예약하면 타비오라마가 수수료를 받을 수 있습니다. 일정 작성과 공유에는 구매가 필요하지 않습니다.
+- It is free. Some links to booking sites may be affiliate links, and Tabiorama may earn a commission if you book through them. Planning and sharing never require a purchase.
+- 無料です。予約サイトへの一部のリンクはアフィリエイトリンクの場合があり、そこから予約するとタビオラマが手数料を受け取ることがあります。プランの作成や共有に購入は必要ありません。
+
+---
+
+## 10. Data Sources
+
+- Natural Earth: coastlines (public domain)
+- OpenStreetMap: street map and place search (© OpenStreetMap contributors, ODbL)
+- GSI Japan (国土地理院): Japan map and aerial photo layers (CC BY 4.0)
+- MET Norway: weather forecasts (CC BY 4.0)
+- Frankfurter / ECB: JPY/KRW reference exchange rates

@@ -24,6 +24,7 @@ import { sortItemsByDayAndOrder } from '../../utils/storage';
 import { getItemLatLng } from '../../utils/streetRouting';
 import { analyzeTripHealth } from '../../utils/tripHealth';
 import type { HealthSeverity, TripHealthIssue } from '../../utils/tripHealth';
+import { ContextualBookingBar, TravelEssentialsCard } from './AffiliateLinks';
 import { formatFlight } from './ItineraryPanel';
 
 export interface TripHubModalProps {
@@ -351,6 +352,12 @@ function TripHubDialog({
                                 <Pencil className="size-3.5" aria-hidden />
                               </button>
                             </div>
+                            <ContextualBookingBar
+                              item={item}
+                              tripStartDate={trip.startDate}
+                              travelers={trip.travelers}
+                              className="mt-2"
+                            />
                           </div>
                         );
                       })}
@@ -437,6 +444,12 @@ function TripHubDialog({
                                 {t('taxi.button')}
                               </button>
                             </div>
+                            <ContextualBookingBar
+                              item={item}
+                              tripStartDate={trip.startDate}
+                              travelers={trip.travelers}
+                              className="mt-2"
+                            />
                           </div>
                         );
                       })}
@@ -444,6 +457,7 @@ function TripHubDialog({
                   )}
                 </div>
               )}
+              <TravelEssentialsCard items={trip.items} placement="trip_hub_vault" />
             </>
           )}
         </div>

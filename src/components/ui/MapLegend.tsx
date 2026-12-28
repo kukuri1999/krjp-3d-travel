@@ -8,6 +8,8 @@ import type { RoadLayerVisibility } from '../scene/DioramaWorld';
 export interface MapLegendProps {
   roadLayers: RoadLayerVisibility;
   onToggleLayer: (kind: CorridorKind) => void;
+  /** Collapses the legend while a floating panel needs the space above it. */
+  isOverlayOpen?: boolean;
 }
 
 const LAYERS: {
@@ -46,9 +48,11 @@ const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-600';
 
 /** Floating 3D cartographic legend & layer toggle for expressways, national highways, KTX/Shinkansen & local rail. */
-export function MapLegend({ roadLayers, onToggleLayer }: MapLegendProps) {
+export function MapLegend({ roadLayers, onToggleLayer, isOverlayOpen = false }: MapLegendProps) {
   const { t } = useLocale();
-  const [expanded, setExpanded] = useState(true);
+  // Smaller laptops start with as much of the map in view as possible.
+  const [expanded, setExpanded] = useState(() => window.innerWidth >= 1280);
+  const showBody = expanded && !isOverlayOpen;
 
   return (
     <aside
@@ -57,22 +61,23 @@ export function MapLegend({ roadLayers, onToggleLayer }: MapLegendProps) {
     >
       <button
         type="button"
+        disabled={isOverlayOpen}
         onClick={() => setExpanded((open) => !open)}
-        aria-expanded={expanded}
-        className={`flex items-center justify-between gap-2 px-3 py-2 text-xs font-extrabold whitespace-nowrap text-slate-800 transition-colors hover:bg-white ${FOCUS_RING}`}
+        aria-expanded={showBody}
+        className={`flex items-center justify-between gap-2 px-3 py-2 text-xs font-extrabold whitespace-nowrap text-slate-800 transition-colors enabled:hover:bg-white ${FOCUS_RING}`}
       >
         <span className="flex items-center gap-1.5">
           <Layers className="size-3.5 text-sky-700" aria-hidden />
           {t('legend.title')}
         </span>
-        {expanded ? (
+        {isOverlayOpen ? null : expanded ? (
           <ChevronDown className="size-3.5 text-slate-500" aria-hidden />
         ) : (
           <ChevronUp className="size-3.5 text-slate-500" aria-hidden />
         )}
       </button>
 
-      {expanded && (
+      {showBody && (
         <div
           role="group"
           aria-label={t('legend.title')}

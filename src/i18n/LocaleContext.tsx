@@ -24,28 +24,35 @@ const LocaleContext = createContext<LocaleContextValue | null>(null);
 
 const SEO_META: Record<Locale, { title: string; description: string; ogLocale: string }> = {
   ko: {
-    title: '타비오라마 (Tabiorama) | 한·일 3D 여행 디오라마 플래너',
+    title: '타비오라마 (Tabiorama) | 한·일 3D 여행 디오라마 플래너 · タビオラマ',
     description:
-      '대한민국과 일본 전역의 실제 3D 지형·도로·KTX·신칸센·항공 경로와 1시간 단위 실시간 날씨로 여행 일정을 계획하고, 로그인 없이 짧은 URL로 공유하는 타비오라마.',
+      '한국·일본 전역 3D 지형·4단계 도로/철도·15종 교통카드(Suica·ICOCA·티머니)·JR 레일패스 권역·1시간 날씨·일정 점검·택시 카드를 지원하고, 로그인 없이 URL·파일(.json·PNG·.ics·PDF)로 공유하는 무료 여행 플래너.',
     ogLocale: 'ko_KR',
   },
   en: {
     title: 'Tabiorama | Japan & Korea 3D Travel Diorama Planner',
     description:
-      'Plan South Korea & Japan trips on a real 3D diorama with roads, Shinkansen, KTX, flights, hourly live weather FX, budget splitting, and instant short URL sharing—no login required.',
+      'Plan South Korea & Japan trips on a real-scale 3D diorama with 4-tier roads & rail, 15 IC card & JR Rail Pass coverage zones, 1-hour live weather FX, Trip Inspector, Taxi Card, and zero-login URL/file (.json, PNG, .ics, PDF) sharing.',
     ogLocale: 'en_US',
   },
   ja: {
     title: 'タビオラマ (Tabiorama) | 日韓 3D 旅行ジオラマプランナー',
     description:
-      '日本全土と韓国全土のリアルな3D地形と道路・新幹線・KTX・航空ルート・1時間ごとの天気で旅行日程を作成し、ログイン不要で短縮URL共有できるタビオラマ。',
+      '日本・韓国全土の3D地形と道路・新幹線・KTX、15種の交通系IC・JRレールパス利用エリア、1時間天気、旅程チェック、タクシーカードを網羅。ログイン不要でURL・ファイル(.json・PNG・.ics・PDF)共有できる無料プランナー。',
     ogLocale: 'ja_JP',
   },
 };
 
+const SITE_ORIGIN = 'https://go.tabiorama.workers.dev';
+
 function updateMetaTag(selector: string, content: string) {
   const el = document.querySelector<HTMLMetaElement>(selector);
   if (el) el.content = content;
+}
+
+function updateCanonical(href: string) {
+  const el = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+  if (el) el.href = href;
 }
 
 function isLocale(value: string | null): value is Locale {
@@ -79,13 +86,27 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const seo = SEO_META[locale];
     document.documentElement.lang = locale;
-    document.title = seo.title;
-    updateMetaTag('meta[name="description"]', seo.description);
-    updateMetaTag('meta[property="og:title"]', seo.title);
-    updateMetaTag('meta[property="og:description"]', seo.description);
-    updateMetaTag('meta[property="og:locale"]', seo.ogLocale);
-    updateMetaTag('meta[name="twitter:title"]', seo.title);
-    updateMetaTag('meta[name="twitter:description"]', seo.description);
+
+    // Preserve dynamic OG metadata injected by Worker on /s/:id shared links.
+    const isSharedPath =
+      typeof window !== 'undefined' && /^\/s\/[a-z0-9]{6,12}\/?$/i.test(window.location.pathname);
+    if (!isSharedPath) {
+      document.title = seo.title;
+      updateMetaTag('meta[name="description"]', seo.description);
+      updateMetaTag('meta[property="og:title"]', seo.title);
+      updateMetaTag('meta[property="og:description"]', seo.description);
+      updateMetaTag('meta[property="og:locale"]', seo.ogLocale);
+      updateMetaTag('meta[name="twitter:title"]', seo.title);
+      updateMetaTag('meta[name="twitter:description"]', seo.description);
+
+      // Keep canonical self-referencing for explicit ?lang=ko|en|ja hreflang alternates.
+      if (typeof window !== 'undefined') {
+        const param = new URLSearchParams(window.location.search).get('lang');
+        const canonical = isLocale(param) ? `${SITE_ORIGIN}/?lang=${param}` : `${SITE_ORIGIN}/`;
+        updateCanonical(canonical);
+        updateMetaTag('meta[property="og:url"]', canonical);
+      }
+    }
     try {
       localStorage.setItem(LOCALE_STORAGE_KEY, locale);
     } catch (error) {

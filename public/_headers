@@ -19,6 +19,12 @@
   Access-Control-Allow-Origin: *
   X-Robots-Tag: index, follow
 
+/ai-info.json
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=3600
+  Access-Control-Allow-Origin: *
+  X-Robots-Tag: index, follow
+
 /robots.txt
   Content-Type: text/plain; charset=utf-8
   Cache-Control: public, max-age=3600

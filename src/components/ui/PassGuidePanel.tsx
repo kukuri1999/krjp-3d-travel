@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ExternalLink, EyeOff, Sparkles, X } from 'lucide-react';
 import {
   analyzeTripForPass,
@@ -11,9 +11,11 @@ import type {
   TransitPassCategory,
   TripPassAnalysis,
 } from '../../data/transitPasses';
+import { useLatestCallback } from '../../hooks/useLatestCallback';
 import { useLocale } from '../../i18n/LocaleContext';
 import type { TripData } from '../../types/trip';
 import { formatKRW } from '../../utils/storage';
+import { PassBookingBar } from './AffiliateLinks';
 
 export interface PassGuidePanelProps {
   isOpen: boolean;
@@ -66,6 +68,21 @@ export function PassGuidePanel({
       ),
     [category, country],
   );
+
+  const close = useLatestCallback(onClose);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      // In a dialog or an inline form, Escape only leaves that.
+      if (document.querySelector('dialog[open]')) return;
+      if (event.target instanceof Element && event.target.closest('form')) return;
+      close();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, close]);
 
   if (!isOpen) return null;
 
@@ -351,6 +368,8 @@ export function PassGuidePanel({
                 ))}
               </ul>
             </div>
+
+            <PassBookingBar pass={activePass} />
 
             <a
               href={activePass.officialUrl}

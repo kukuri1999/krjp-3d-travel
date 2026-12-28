@@ -1,0 +1,127 @@
+{
+  "name": {
+    "ko": "타비오라마",
+    "en": "Tabiorama",
+    "ja": "タビオラマ"
+  },
+  "description": {
+    "ko": "대한민국·일본 전역의 3D 디오라마에서 여행 일정을 만들고 로그인 없이 공유하는 무료 웹 플래너",
+    "en": "Free, no-login 3D itinerary planner for trips in and between South Korea and Japan",
+    "ja": "韓国と日本の全土を3Dジオラマで見ながら旅行プランを作り、ログインなしで共有できる無料プランナー"
+  },
+  "url": "https://go.tabiorama.workers.dev/",
+  "language_urls": {
+    "ko": "https://go.tabiorama.workers.dev/?lang=ko",
+    "en": "https://go.tabiorama.workers.dev/?lang=en",
+    "ja": "https://go.tabiorama.workers.dev/?lang=ja"
+  },
+  "category": "TravelApplication",
+  "version": "2.0",
+  "pricing": "free",
+  "no_login_required": true,
+  "requirements": ["JavaScript", "WebGL"],
+  "languages": ["ko", "en", "ja"],
+  "coverage": {
+    "countries": ["KR", "JP"],
+    "south_korea": "Nationwide, including Jeju, Ulleungdo, and Dokdo",
+    "japan": "Nationwide: Hokkaido, Honshu, Shikoku, Kyushu, and Okinawa"
+  },
+  "capabilities": {
+    "3d_diorama": {
+      "supported": true,
+      "corridors": 98,
+      "corridor_tiers": ["expressway", "national_highway", "high_speed_rail", "local_rail_and_metro"],
+      "route_shields": 34
+    },
+    "street_map": {
+      "supported": true,
+      "layers": ["OpenStreetMap", "GSI Japan standard map", "GSI Japan aerial photo"]
+    },
+    "transit_passes": {
+      "supported": true,
+      "count": 15,
+      "itinerary_based_recommendation": true
+    },
+    "hourly_weather": {
+      "supported": true,
+      "step_hours": 1,
+      "max_hours": 48,
+      "zones": ["Seoul", "Busan", "Jeju", "Kyushu", "Kansai", "Kanto", "Hokkaido", "Okinawa"]
+    },
+    "trip_health_inspector": {
+      "supported": true,
+      "checks": [
+        "time_order",
+        "duplicate_time",
+        "sea_crossing_transport",
+        "tight_transfer",
+        "long_walk",
+        "empty_day",
+        "missing_hotel",
+        "missing_hotel_details",
+        "missing_start_date",
+        "undecided_time"
+      ]
+    },
+    "taxi_card": {
+      "supported": true,
+      "description": "Fullscreen destination card in the local language (Korean in Korea, Japanese in Japan)"
+    },
+    "reservation_vault": true,
+    "undo_redo": true,
+    "max_trip_days": 30,
+    "flight_wizard_airports": ["ICN", "GMP", "PUS", "CJU", "FUK", "KMJ", "OIT", "KOJ", "KIX", "NRT", "HND", "NGO", "CTS", "OKA"],
+    "sharing_modes": [
+      "short_url",
+      "compressed_hash",
+      "qr_code",
+      "chat_text",
+      "json_file",
+      "png_card",
+      "ics_calendar",
+      "pdf_print"
+    ],
+    "short_url_retention_days": 365
+  },
+  "transit_passes_covered": [
+    { "name": "Suica / PASMO", "type": "ic_card", "country": "JP", "area": "Kanto and Tohoku" },
+    { "name": "ICOCA", "type": "ic_card", "country": "JP", "area": "Kansai and West Japan" },
+    { "name": "SUGOCA / nimoca / Hayakaken", "type": "ic_card", "country": "JP", "area": "Kyushu" },
+    { "name": "Kitaca / TOICA", "type": "ic_card", "country": "JP", "area": "Hokkaido and Nagoya" },
+    { "name": "OKICA", "type": "ic_card", "country": "JP", "area": "Okinawa" },
+    { "name": "T-money / Korea Transit Card", "type": "ic_card", "country": "KR", "area": "South Korea nationwide" },
+    { "name": "Climate Card", "type": "ic_card", "country": "KR", "area": "Seoul" },
+    { "name": "Japan Rail Pass (All-Japan)", "type": "rail_pass", "country": "JP", "area": "Japan nationwide except Okinawa" },
+    { "name": "JR Northern Kyushu Rail Pass", "type": "rail_pass", "country": "JP", "area": "Northern Kyushu" },
+    { "name": "JR All Kyushu Rail Pass", "type": "rail_pass", "country": "JP", "area": "All Kyushu" },
+    { "name": "JR West Kansai Wide Area Pass", "type": "rail_pass", "country": "JP", "area": "Kansai to Okayama" },
+    { "name": "JR Kansai-Hiroshima Area Pass", "type": "rail_pass", "country": "JP", "area": "Kansai to Hiroshima and Miyajima" },
+    { "name": "JR Tokyo Wide Pass", "type": "rail_pass", "country": "JP", "area": "Tokyo and surrounding Kanto" },
+    { "name": "JR Hokkaido Rail Pass", "type": "rail_pass", "country": "JP", "area": "Hokkaido" },
+    { "name": "KORAIL Pass", "type": "rail_pass", "country": "KR", "area": "South Korea mainland" }
+  ],
+  "regional_templates": [
+    { "ko": "규슈 대표 투어", "en": "Kyushu Highlights", "ja": "九州ハイライト", "country": "JP", "days": 7 },
+    { "ko": "도쿄 · 간토 대표 투어", "en": "Tokyo & Kanto Highlights", "ja": "東京・関東ハイライト", "country": "JP", "days": 5 },
+    { "ko": "오사카 · 교토 · 나라 대표 투어", "en": "Osaka, Kyoto & Nara Highlights", "ja": "大阪・京都・奈良ハイライト", "country": "JP", "days": 4 },
+    { "ko": "홋카이도 대표 투어", "en": "Hokkaido Highlights", "ja": "北海道ハイライト", "country": "JP", "days": 5 },
+    { "ko": "오키나와 대표 투어", "en": "Okinawa Highlights", "ja": "沖縄ハイライト", "country": "JP", "days": 4 },
+    { "ko": "나고야 · 주부 대표 투어", "en": "Nagoya & Chubu Highlights", "ja": "名古屋・中部ハイライト", "country": "JP", "days": 4 },
+    { "ko": "서울 · 수도권 대표 투어", "en": "Seoul Highlights", "ja": "ソウル・首都圏ハイライト", "country": "KR", "days": 4 },
+    { "ko": "부산 · 경주 대표 투어", "en": "Busan & Gyeongju Highlights", "ja": "釜山・慶州ハイライト", "country": "KR", "days": 4 },
+    { "ko": "제주도 일주 대표 투어", "en": "Jeju Island Road Trip", "ja": "済州島一周ハイライト", "country": "KR", "days": 4 }
+  ],
+  "endpoints": {
+    "llms_txt": "https://go.tabiorama.workers.dev/llms.txt",
+    "llms_full_txt": "https://go.tabiorama.workers.dev/llms-full.txt",
+    "sitemap": "https://go.tabiorama.workers.dev/sitemap.xml"
+  },
+  "data_attributions": [
+    { "name": "Natural Earth", "use": "Coastlines", "license": "Public Domain", "url": "https://www.naturalearthdata.com/" },
+    { "name": "OpenStreetMap", "use": "Street map and place search", "license": "ODbL", "url": "https://www.openstreetmap.org/copyright" },
+    { "name": "GSI Japan", "use": "Japan map and aerial photo layers", "license": "CC BY 4.0", "url": "https://maps.gsi.go.jp/development/ichiran.html" },
+    { "name": "MET Norway", "use": "Hourly weather forecast", "license": "CC BY 4.0", "url": "https://api.met.no/" },
+    { "name": "Frankfurter / ECB", "use": "JPY/KRW reference exchange rate", "url": "https://frankfurter.dev/" }
+  ],
+  "updated_at": "2026-12-29"
+}

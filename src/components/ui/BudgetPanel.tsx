@@ -36,6 +36,7 @@ import {
   toJPY,
   toKRW,
 } from '../../utils/storage';
+import { TravelEssentialsCard } from './AffiliateLinks';
 
 export interface BudgetPanelProps {
   mode: 'budget' | 'checklist';
@@ -342,6 +343,8 @@ function BudgetView({
         <p className="mt-1 mb-3 text-xs leading-relaxed text-slate-500">{t('template.hint')}</p>
         <TemplateList onApply={onApplyTemplate} />
       </section>
+
+      <TravelEssentialsCard items={trip.items} placement="budget_panel" />
 
       <LicenseCard />
     </>

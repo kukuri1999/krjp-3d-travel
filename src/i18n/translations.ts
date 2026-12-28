@@ -141,6 +141,10 @@ const KO = {
   'toolbar.more': '더 보기',
   'toolbar.weather': '날씨',
   'toolbar.passes': '패스·IC',
+  'toolbar.navLabel': '지도 도구 모음',
+  'toolbar.display': '화면 설정',
+  'a11y.skipToPlan': '일정 패널로 바로가기',
+  'a11y.skipToMap': '지도로 바로가기',
 
   // Transit IC cards & Rail Passes
   'pass.title': '교통카드(IC) · 레일패스 권역',
@@ -846,6 +850,10 @@ const JA: Record<TranslationKey, string> = {
   'toolbar.more': 'もっと見る',
   'toolbar.weather': '天気',
   'toolbar.passes': 'パス・IC',
+  'toolbar.navLabel': 'マップツールバー',
+  'toolbar.display': '表示設定',
+  'a11y.skipToPlan': 'スケジュールパネルへ移動',
+  'a11y.skipToMap': 'マップへ移動',
 
   // Transit IC cards & Rail Passes
   'pass.title': '交通系IC・レールパス利用エリア',
@@ -1553,6 +1561,10 @@ const EN: Record<TranslationKey, string> = {
   'toolbar.more': 'More',
   'toolbar.weather': 'Weather',
   'toolbar.passes': 'Passes·IC',
+  'toolbar.navLabel': 'Map toolbar',
+  'toolbar.display': 'View',
+  'a11y.skipToPlan': 'Skip to itinerary panel',
+  'a11y.skipToMap': 'Skip to interactive map',
 
   // Transit IC cards & Rail Passes
   'pass.title': 'Transit IC Zones & Rail Passes',

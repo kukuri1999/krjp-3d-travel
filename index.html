@@ -8,13 +8,13 @@
     <title>타비오라마 (Tabiorama) | 한·일 3D 여행 디오라마 플래너 · タビオラマ</title>
     <meta
       name="description"
-      content="대한민국과 일본 전역의 실제 3D 지형·도로·KTX·신칸센·항공 경로와 1시간 단위 실시간 날씨로 여행 일정을 계획하고, 로그인 없이 브라우저 저장 및 짧은 URL로 공유하는 타비오라마 (한국어·English·日本語 지원)."
+      content="대한민국·일본 전역을 실제 축척 3D 디오라마로 보며 여행 일정을 짜는 무료 플래너. 4단계 도로·철도망, 교통카드·레일패스 15종 권역, 1시간 단위 날씨, 일정 점검과 택시 카드, 로그인 없는 URL·파일(.json/.png/.ics/PDF) 공유 지원 (한국어·English·日本語)."
     />
     <meta
       name="keywords"
-      content="타비오라마, Tabiorama, 한일 여행 플래너, 일본 여행 일정, 한국 여행 일정, 3D 여행 지도, 디오라마 지도, 규슈 여행, 도쿄 여행, 오사카 교토 여행, 홋카이도 여행, 오키나와 여행, 제주도 여행, 부산 여행, Japan Korea travel planner, 3D travel map, 日韓旅行プランナー, 日本旅行スケジュール, 韓国旅行, 3D地図"
+      content="타비오라마, Tabiorama, 한일 여행 플래너, 일본 여행 일정, 한국 여행 일정, 3D 여행 지도, 디오라마 지도, 규슈 여행, 도쿄 여행, 오사카 교토 여행, 홋카이도 여행, 오키나와 여행, 제주도 여행, 부산 여행, JR 패스 범위, 교통카드 권역, 여행 일정 공유, Japan Korea travel planner, 3D travel map, JR Pass coverage map, Suica ICOCA area map, 日韓旅行プランナー, 日本旅行スケジュール, 韓国旅行, 3D地図, 交通系ICカード エリア, JRパス 範囲"
     />
-    <meta name="author" content="Japan ↔ Korea 3D Travel Diorama Planner" />
+    <meta name="author" content="Tabiorama" />
     <meta
       name="robots"
       content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
@@ -29,12 +29,24 @@
     <link rel="alternate" hreflang="ja" href="https://go.tabiorama.workers.dev/?lang=ja" />
     <link rel="alternate" hreflang="x-default" href="https://go.tabiorama.workers.dev/" />
 
-    <!-- GEO (Generative Engine Optimization / llms.txt discovery) -->
+    <!-- GEO / AIO (llms.txt + AI manifest discovery) -->
     <link
       rel="alternate"
       type="text/markdown"
       title="LLMs Context"
       href="https://go.tabiorama.workers.dev/llms.txt"
+    />
+    <link
+      rel="alternate"
+      type="text/markdown"
+      title="LLMs Full Context"
+      href="https://go.tabiorama.workers.dev/llms-full.txt"
+    />
+    <link
+      rel="alternate"
+      type="application/json"
+      title="AI Service Manifest"
+      href="https://go.tabiorama.workers.dev/ai-info.json"
     />
 
     <!-- Open Graph / Social Sharing -->
@@ -46,7 +58,7 @@
     />
     <meta
       property="og:description"
-      content="한국·일본 전역의 실제 3D 지형과 도로·철도·항공 경로로 나만의 여행 일정을 만들고, 로그인 없이 URL로 바로 공유하세요."
+      content="한국·일본 전역 3D 디오라마에서 도로·철도·항공 동선, 교통카드·레일패스 15종 권역, 1시간 단위 날씨를 확인하며 일정을 만들고, 로그인 없이 URL·이미지·캘린더·PDF로 공유하세요."
     />
     <meta property="og:url" content="https://go.tabiorama.workers.dev/" />
     <meta property="og:image" content="https://go.tabiorama.workers.dev/og-image.jpg" />
@@ -69,7 +81,7 @@
     />
     <meta
       name="twitter:description"
-      content="대한민국·일본 전역 3D 지형 위에서 항공편·호텔·관광 일정을 자유롭게 계획하고 URL로 공유하는 무료 웹 플래너."
+      content="한·일 전역 3D 지도 위에서 항공편·호텔·관광 일정을 짜고, 교통카드·레일패스 권역과 1시간 단위 날씨를 확인한 뒤 로그인 없이 URL·파일로 공유하는 무료 웹 플래너."
     />
     <meta name="twitter:image" content="https://go.tabiorama.workers.dev/og-image.jpg" />
 
@@ -88,22 +100,35 @@
       href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-jp-dynamic-subset.min.css"
     />
 
-    <!-- Structured Data (JSON-LD for SEO + GEO) -->
+    <!-- Structured Data (JSON-LD for SEO + GEO + AEO). Keep the FAQ in sync with <noscript>. -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://go.tabiorama.workers.dev/#org",
+            "name": "Tabiorama (타비오라마 · タビオラマ)",
+            "alternateName": ["타비오라마", "Tabiorama", "タビオラマ"],
+            "url": "https://go.tabiorama.workers.dev/",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://go.tabiorama.workers.dev/favicon.svg"
+            }
+          },
           {
             "@type": "WebSite",
             "@id": "https://go.tabiorama.workers.dev/#website",
             "url": "https://go.tabiorama.workers.dev/",
             "name": "타비오라마 (Tabiorama)",
             "alternateName": [
+              "タビオラマ",
               "日韓 3D 旅行ジオラマプランナー",
               "Japan Korea 3D Travel Diorama Planner"
             ],
             "inLanguage": ["ko", "en", "ja"],
-            "description": "대한민국 전역과 일본 전역의 실제 3D 지형과 도로·철도·항공 경로를 시각화해 여행 일정을 편집하고 URL로 공유하는 무료 웹 플래너"
+            "publisher": { "@id": "https://go.tabiorama.workers.dev/#org" },
+            "description": "대한민국·일본 전역의 3D 디오라마에서 도로·철도·항공 동선, 교통카드·레일패스 권역, 1시간 단위 날씨를 보며 여행 일정을 만들고 로그인 없이 공유하는 무료 웹 플래너"
           },
           {
             "@type": "WebApplication",
@@ -112,51 +137,101 @@
             "alternateName": ["タビオラマ", "Tabiorama", "日韓 3D 旅行ジオラマプランナー"],
             "url": "https://go.tabiorama.workers.dev/",
             "image": "https://go.tabiorama.workers.dev/og-image.jpg",
+            "description": "Free, no-login 3D itinerary planner for South Korea and Japan with transit pass coverage zones, hourly weather, trip checks, and URL or file sharing.",
             "applicationCategory": "TravelApplication",
             "operatingSystem": "Web Browser (WebGL)",
             "browserRequirements": "Requires JavaScript and WebGL",
+            "softwareVersion": "2.0",
+            "dateModified": "2026-12-29",
             "inLanguage": ["ko", "en", "ja"],
             "isAccessibleForFree": true,
+            "author": { "@id": "https://go.tabiorama.workers.dev/#org" },
+            "publisher": { "@id": "https://go.tabiorama.workers.dev/#org" },
             "offers": {
               "@type": "Offer",
               "price": "0",
               "priceCurrency": "KRW"
             },
             "featureList": [
-              "Natural Earth 1:10m Web Mercator 3D coastlines of all South Korea (including Jeju, Ulleungdo, Dokdo) and Japan (Hokkaido, Honshu, Shikoku, Kyushu, Okinawa)",
-              "Real navigable KTX, Shinkansen, expressway, airway, and ferry routing with 3D auto-tour playback",
-              "Dedicated Flight Schedule Wizard (14 major KR/JP airports) and Hotel Location Wizard with 3D miniature hotel buildings",
-              "9 curated regional representative travel templates across Japan and Korea plus blank custom trip builder",
-              "Zero-login browser localStorage persistence, JSON backup, and sharing by short URL (/s/:id, kept for 1 year) or self-contained lz-string URL hash",
-              "Full Korean, English, and Japanese trilingual interface with 1-click Google Maps directions"
+              "Real-scale 3D diorama of all South Korea (including Jeju, Ulleungdo, Dokdo) and Japan (Hokkaido, Honshu, Shikoku, Kyushu, Okinawa) from Natural Earth 1:10m coastlines, plus a detailed 2D street map",
+              "4-tier transport network with 98 corridors (expressways, national highways, high-speed rail, local rail and metro) and 34 route shields",
+              "Coverage zones for 15 Korea and Japan transit IC cards and rail passes, with recommendations based on the itinerary",
+              "Hourly MET Norway forecasts for up to 48 hours across 8 zones with 3D rain, snow, fog, and thunderstorm effects",
+              "Trip Inspector with a readiness score and checks for time order, sea crossings, tight transfers, long walks, empty days, and missing hotels",
+              "Reservation vault with confirmation code copy and a fullscreen local-language Taxi Card",
+              "Flight wizard for 14 major Korea and Japan airports, and hotel wizard with place search and map picking",
+              "Zero-login sharing by short URL, compressed URL, QR code, KakaoTalk or LINE text, .json file, .png card, .ics calendar, and PDF",
+              "9 regional trip templates and custom trips of 1 to 30 days",
+              "Animated 3D tour playback and Google Maps directions for each leg",
+              "Undo and redo, stop search and filters, packing checklist presets, and KRW/JPY budget",
+              "Full Korean, English, and Japanese interface"
+            ]
+          },
+          {
+            "@type": "HowTo",
+            "@id": "https://go.tabiorama.workers.dev/#howto",
+            "name": "How to plan and share a South Korea & Japan trip in 3D without login",
+            "description": "Build a Korea or Japan itinerary in the browser, check passes, route, and weather, then share it without creating an account.",
+            "inLanguage": "en",
+            "step": [
+              {
+                "@type": "HowToStep",
+                "position": 1,
+                "name": "Pick a template or add flights and hotels",
+                "text": "Open Tabiorama and load one of 9 regional templates, or start blank and add your flights, hotels, and stops.",
+                "url": "https://go.tabiorama.workers.dev/?lang=en"
+              },
+              {
+                "@type": "HowToStep",
+                "position": 2,
+                "name": "Check transit IC cards and rail pass coverage",
+                "text": "Turn on the pass overlay to see which stops fall inside the zone of cards such as Suica, ICOCA, or T-money and passes such as the JR Kyushu or Kansai passes.",
+                "url": "https://go.tabiorama.workers.dev/?lang=en"
+              },
+              {
+                "@type": "HowToStep",
+                "position": 3,
+                "name": "Inspect route health and hourly weather",
+                "text": "Run the Trip Inspector to find time conflicts, tight transfers, and missing hotels, then check the hourly forecast for your region.",
+                "url": "https://go.tabiorama.workers.dev/?lang=en"
+              },
+              {
+                "@type": "HowToStep",
+                "position": 4,
+                "name": "Share the itinerary",
+                "text": "Share by short URL, QR code, or KakaoTalk/LINE text, or save the trip as a .json file, .ics calendar, PNG card, or PDF.",
+                "url": "https://go.tabiorama.workers.dev/?lang=en"
+              }
             ]
           },
           {
             "@type": "ItemList",
             "@id": "https://go.tabiorama.workers.dev/#templates",
             "name": "한국·일본 지역별 대표 여행 템플릿",
+            "numberOfItems": 9,
             "itemListElement": [
-              { "@type": "ListItem", "position": 1, "item": { "@type": "TouristTrip", "name": "규슈 대표 투어 (후쿠오카·구마모토·아소·벳푸·유후인)", "description": "후쿠오카 하카타, 구마모토성, 아소산, 벳푸 지옥온천, 유후인을 잇는 규슈 6박 7일 대표 일정" } },
-              { "@type": "ListItem", "position": 2, "item": { "@type": "TouristTrip", "name": "도쿄·간토 대표 투어 (도쿄·가마쿠라·하코네/후지산)", "description": "신주쿠, 시부야, 아사쿠사, 도쿄타워, 가마쿠라, 후지산을 도는 간토 4박 5일 대표 일정" } },
+              { "@type": "ListItem", "position": 1, "item": { "@type": "TouristTrip", "name": "규슈 대표 투어 (후쿠오카·구마모토·아소·벳푸·유후인)", "description": "후쿠오카 하카타, 구마모토성, 아소산, 벳푸 지옥온천, 유후인, 다자이후를 잇는 규슈 6박 7일 대표 일정" } },
+              { "@type": "ListItem", "position": 2, "item": { "@type": "TouristTrip", "name": "도쿄·간토 대표 투어 (도쿄·가마쿠라·하코네/후지산)", "description": "신주쿠, 시부야, 아사쿠사, 도쿄타워, 가마쿠라, 하코네/후지산을 도는 간토 4박 5일 대표 일정" } },
               { "@type": "ListItem", "position": 3, "item": { "@type": "TouristTrip", "name": "오사카·교토·나라 대표 투어", "description": "도톤보리, 오사카성, 기요미즈데라, 후시미이나리, 아라시야마, 나라공원을 잇는 간사이 3박 4일 대표 일정" } },
               { "@type": "ListItem", "position": 4, "item": { "@type": "TouristTrip", "name": "홋카이도 대표 투어 (삿포로·오타루·비에이·하코다테)", "description": "삿포로 오도리, 오타루 운하, 비에이/후라노, 하코다테 야경을 둘러보는 홋카이도 4박 5일 대표 일정" } },
-              { "@type": "ListItem", "position": 5, "item": { "@type": "TouristTrip", "name": "오키나와 대표 투어 (나하·슈리성·츄라우미)", "description": "나하 국제거리, 슈리성, 아메리칸 빌리지, 츄라우미 수족관을 도는 오키나와 3박 4일 대표 일정" } },
+              { "@type": "ListItem", "position": 5, "item": { "@type": "TouristTrip", "name": "오키나와 대표 투어 (나하·슈리성·츄라우미)", "description": "나하 국제거리, 슈리성, 아메리칸 빌리지, 만좌모, 츄라우미 수족관을 도는 오키나와 3박 4일 대표 일정" } },
               { "@type": "ListItem", "position": 6, "item": { "@type": "TouristTrip", "name": "나고야·주부 대표 투어 (나고야·시라카와고·가나자와)", "description": "나고야성, 다카야마, 시라카와고, 가나자와 겐로쿠엔을 잇는 주부 3박 4일 대표 일정" } },
               { "@type": "ListItem", "position": 7, "item": { "@type": "TouristTrip", "name": "서울·수도권 대표 투어", "description": "경복궁, 명동, N서울타워, 홍대, 강남을 둘러보는 서울 3박 4일 대표 일정" } },
-              { "@type": "ListItem", "position": 8, "item": { "@type": "TouristTrip", "name": "부산·경주 대표 투어", "description": "해운대, 광안리, 감천문화마을, 경주 불국사를 잇는 부산·경주 3박 4일 대표 일정" } },
+              { "@type": "ListItem", "position": 8, "item": { "@type": "TouristTrip", "name": "부산·경주 대표 투어", "description": "해운대, 광안리, 감천문화마을, 경주 불국사, 동궁과 월지를 잇는 부산·경주 3박 4일 대표 일정" } },
               { "@type": "ListItem", "position": 9, "item": { "@type": "TouristTrip", "name": "제주도 일주 대표 투어", "description": "애월, 한라산, 서귀포 중문, 성산일출봉을 순환하는 제주도 3박 4일 대표 일정" } }
             ]
           },
           {
             "@type": "FAQPage",
             "@id": "https://go.tabiorama.workers.dev/#faq",
+            "inLanguage": ["ko", "en", "ja"],
             "mainEntity": [
               {
                 "@type": "Question",
                 "name": "로그인 없이 여행 일정을 저장하고 공유할 수 있나요?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "네. 회원가입이나 로그인 없이 브라우저(localStorage)에 자동 저장되며, URL 공유 버튼으로 만든 축약 링크(/s/..., 서버에 1년 보관)를 복사해 친구나 가족에게 바로 공유할 수 있습니다. 서버에 연결할 수 없을 때는 일정이 통째로 담긴 압축 링크(#share=...)가 대신 만들어집니다. JSON 파일 백업도 지원합니다."
+                  "text": "네. 일정은 회원가입 없이 브라우저에 자동 저장됩니다. 1년간 보관되는 짧은 URL, QR 코드, 카카오톡·LINE용 텍스트로 공유하거나 .json, .png, .ics, PDF 파일로 보낼 수 있습니다. 메모와 예약번호를 빼고 공유하는 옵션도 있습니다."
                 }
               },
               {
@@ -164,7 +239,7 @@
                 "name": "한국과 일본 어느 지역까지 여행 계획을 짤 수 있나요?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "대한민국 전역(서울·인천·부산·경주·강릉·전주·제주·울릉도·독도 등)과 일본 전역(규슈·오사카·교토·도쿄·후지산·나고야·홋카이도·오키나와 등)을 모두 지원합니다. 83개 기본 명소·공항 프리셋, 실시간 장소 검색, 3D 지도 직접 클릭으로 원하는 호텔이나 관광지를 자유롭게 추가할 수 있습니다."
+                  "text": "제주·울릉도·독도를 포함한 대한민국 전역과 홋카이도·혼슈·시코쿠·규슈·오키나와를 포함한 일본 전역을 지원합니다. 83개 기본 장소, 장소 검색, 지도 클릭으로 원하는 곳을 추가할 수 있습니다."
                 }
               },
               {
@@ -172,15 +247,47 @@
                 "name": "3D 지도의 이동 경로는 실제 도로와 철도 노선을 따르나요?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "네. KTX, 한국 주요 고속도로, 영종대교, 규슈·산요·도카이도·호쿠리쿠·도호쿠·홋카이도 신칸센, 야마나미 하이웨이 등 실제 도로·철도망을 따라 이동하며, 모든 구간에서 1클릭으로 구글 지도 길찾기 링크를 열 수 있습니다."
+                  "text": "네. 고속도로, 국도, KTX·신칸센, 일반철도·전철의 4단계 98개 노선을 실제 GPS 좌표 기반으로 단순화해 표시합니다. 실제 길 안내와 시간표는 각 구간의 구글 지도 길찾기 링크로 확인할 수 있습니다."
                 }
               },
               {
                 "@type": "Question",
-                "name": "日本語にも対応していますか？",
+                "name": "JR 패스와 교통카드의 사용 가능 지역을 지도에서 볼 수 있나요?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "はい。上部ツールバーの言語切替ボタンから韓国語と日本語をワンクリックで切り替えられます。3D地図の地域・都市ラベル、テンプレート、フライト・ホテル入力、Googleマップ経路リンクもすべて日本語に対応しています。"
+                  "text": "네. JR 전국·북부규슈·전규슈·간사이 와이드·간사이-히로시마·도쿄 와이드·홋카이도 패스와 KORAIL 패스, Suica·PASMO, ICOCA, SUGOCA, Kitaca·TOICA, OKICA, 티머니, 기후동행카드까지 15종의 권역을 표시하고 내 일정에 맞는 패스를 추천합니다."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "여행지 날씨를 1시간 단위로 확인할 수 있나요?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "네. MET Norway 예보를 바탕으로 한국·일본 8개 권역의 날씨를 1시간 단위로 최대 48시간까지 보여 주며, 비·눈·안개·뇌우를 3D 효과로 표현합니다."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "일정을 캘린더나 이미지로 내보내고 택시 기사에게 주소를 보여줄 수 있나요?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "네. .ics 파일로 애플·구글·삼성 캘린더에 일정을 넣고, QR 코드가 담긴 PNG 요약 카드를 저장할 수 있습니다. 택시 카드는 목적지를 현지 언어로 크게 보여 줍니다."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does Tabiorama support English and Japanese? (英語と日本語に対応していますか？)",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. The interface, map labels, templates, and sharing tools are available in Korean, English, and Japanese. はい。画面、地図ラベル、テンプレート、共有機能を韓国語・英語・日本語で利用できます。"
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "타비오라마는 무료인가요? 제휴 링크가 있나요?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "무료이며 회원가입도 필요 없습니다. 예약 사이트로 연결되는 일부 링크는 제휴 링크일 수 있고, 이를 통해 예약하면 타비오라마가 수수료를 받을 수 있습니다. 일정 작성과 공유에는 구매가 필요하지 않습니다."
                 }
               }
             ]
@@ -199,25 +306,167 @@
           system-ui, sans-serif;
       }
     </style>
+    <noscript>
+      <!-- The app locks page scrolling. Without JavaScript the static document below must scroll. -->
+      <style>
+        html,
+        body {
+          height: auto !important;
+          overflow: auto !important;
+          user-select: text !important;
+        }
+        #root {
+          display: none !important;
+        }
+      </style>
+    </noscript>
   </head>
   <body class="overflow-hidden select-none bg-[#dff1ff]">
     <div id="root"></div>
     <noscript>
-      <main style="max-width:760px;margin:40px auto;padding:24px;font-family:sans-serif;line-height:1.6;color:#0f172a;background:#fff;border-radius:16px">
-        <h1>타비오라마 (Tabiorama · タビオラマ) — 한·일 3D 여행 디오라마 플래너</h1>
-        <p>
-          대한민국 전역과 일본 전역의 실제 3D 지형과 도로·철도(KTX·신칸센)·항공 경로로 여행 일정을
-          시각화하고, 로그인 없이 브라우저 저장 및 URL로 공유하는 무료 웹 플래너입니다.
-        </p>
-        <p>
-          Plan South Korea &amp; Japan itineraries on a real 3D diorama with roads, KTX, Shinkansen,
-          flights, hourly weather FX, and zero-login short URL sharing.
-        </p>
-        <p>
-          韓国全土と日本全土のリアルな3D地形と道路・新幹線・KTX・航空ルートで旅行スケジュールを作成し、ログイン不要でブラウザ保存・URL共有できる無料プランナーです。
-        </p>
-        <p>3D 지도를 이용하려면 브라우저에서 JavaScript와 WebGL을 활성화해 주세요.</p>
-      </main>
+      <div style="max-width:760px;margin:40px auto;padding:24px;font-family:sans-serif;line-height:1.6;color:#0f172a;background:#fff;border-radius:16px">
+        <header>
+          <h1>타비오라마 (Tabiorama · タビオラマ) — 한·일 3D 여행 디오라마 플래너</h1>
+          <p>
+            대한민국과 일본 전역을 3D 디오라마로 보며 여행 일정을 만들고, 로그인 없이 URL과 파일로
+            공유하는 무료 웹 플래너입니다.
+          </p>
+          <p><strong>3D 지도를 이용하려면 브라우저에서 JavaScript와 WebGL을 활성화해 주세요.</strong></p>
+        </header>
+
+        <nav aria-label="언어 및 목차">
+          <ul>
+            <li><a href="/?lang=ko" hreflang="ko" lang="ko">한국어</a></li>
+            <li><a href="/?lang=en" hreflang="en" lang="en">English</a></li>
+            <li><a href="/?lang=ja" hreflang="ja" lang="ja">日本語</a></li>
+            <li><a href="#features">주요 기능</a></li>
+            <li><a href="#passes">교통카드·레일패스</a></li>
+            <li><a href="#templates">지역별 템플릿</a></li>
+            <li><a href="#how-to">How to use</a></li>
+            <li><a href="#faq">자주 묻는 질문</a></li>
+          </ul>
+        </nav>
+
+        <main>
+          <section id="features">
+            <h2>주요 기능</h2>
+            <ul>
+              <li><strong>실제 축척 3D 디오라마:</strong> 제주·울릉도·독도부터 홋카이도·오키나와까지 한국·일본 전역과 2D 상세 지도</li>
+              <li><strong>4단계 도로·철도망:</strong> 고속도로, 국도, KTX·신칸센, 일반철도·전철 98개 노선과 노선 표지 34개</li>
+              <li><strong>1시간 단위 날씨:</strong> MET Norway 예보를 8개 권역에서 최대 48시간까지 3D 기상 효과로 표시</li>
+              <li><strong>일정 점검:</strong> 시간 역전, 바다 구간, 빠듯한 이동, 긴 도보, 숙소 누락을 찾아 준비 점수로 안내</li>
+              <li><strong>예약 보관함과 택시 카드:</strong> 예약번호를 복사하고 목적지를 현지 언어로 크게 표시</li>
+              <li><strong>로그인 없는 공유:</strong> 짧은 URL, QR 코드, 카카오톡·LINE 텍스트, .json, .png, .ics, PDF</li>
+              <li><strong>편집 도구:</strong> 항공편·호텔 등록, 실행 취소·다시 실행, 검색·필터, 준비물 목록, 원·엔 예산</li>
+            </ul>
+          </section>
+
+          <section id="passes">
+            <h2>지원하는 교통카드와 레일패스 15종</h2>
+            <h3>교통카드 7종</h3>
+            <ul>
+              <li>Suica · PASMO (간토·도호쿠)</li>
+              <li>ICOCA (간사이·서일본)</li>
+              <li>SUGOCA · nimoca · 하야카켄 (규슈)</li>
+              <li>Kitaca · TOICA (홋카이도·나고야)</li>
+              <li>OKICA (오키나와): 일반 노선버스에서는 Suica·ICOCA를 쓸 수 없고, 유이레일에서는 쓸 수 있습니다.</li>
+              <li>티머니 · 후불교통카드 (한국 전국)</li>
+              <li>기후동행카드 (서울)</li>
+            </ul>
+            <h3>레일패스 8종</h3>
+            <ul>
+              <li>JR 패스 전국판</li>
+              <li>JR 북부규슈 레일패스: 하카타–고쿠라 산요 신칸센은 제외됩니다.</li>
+              <li>JR 전규슈 레일패스: 하카타–고쿠라 산요 신칸센은 제외됩니다.</li>
+              <li>JR 간사이 와이드 패스</li>
+              <li>JR 간사이-히로시마 패스</li>
+              <li>JR 도쿄 와이드 패스</li>
+              <li>JR 홋카이도 레일패스</li>
+              <li>KORAIL 패스 (외국인 여행자 전용)</li>
+            </ul>
+          </section>
+
+          <section id="templates">
+            <h2>지역별 대표 여행 템플릿 9종</h2>
+            <p>앱을 연 뒤 템플릿 목록에서 고를 수 있습니다.</p>
+            <h3>일본</h3>
+            <ul>
+              <li><a href="/?lang=ko">규슈 대표 투어 (6박 7일)</a>: 하카타 · 구마모토성 · 아소산 · 벳푸 · 유후인 · 다자이후</li>
+              <li><a href="/?lang=ko">도쿄·간토 대표 투어 (4박 5일)</a>: 신주쿠 · 아사쿠사 · 도쿄타워 · 가마쿠라 · 시부야 · 하코네/후지산</li>
+              <li><a href="/?lang=ko">오사카·교토·나라 대표 투어 (3박 4일)</a>: 도톤보리 · 기요미즈데라 · 후시미이나리 · 아라시야마 · 나라공원 · 오사카성</li>
+              <li><a href="/?lang=ko">홋카이도 대표 투어 (4박 5일)</a>: 삿포로 · 오타루 운하 · 비에이/후라노 · 하코다테</li>
+              <li><a href="/?lang=ko">오키나와 대표 투어 (3박 4일)</a>: 국제거리 · 슈리성 · 아메리칸 빌리지 · 츄라우미 수족관 · 만좌모</li>
+              <li><a href="/?lang=ko">나고야·주부 대표 투어 (3박 4일)</a>: 나고야성 · 다카야마 · 시라카와고 · 가나자와 겐로쿠엔</li>
+            </ul>
+            <h3>한국</h3>
+            <ul>
+              <li><a href="/?lang=ko">서울·수도권 대표 투어 (3박 4일)</a>: 명동 · 경복궁 · N서울타워 · 강남 · 홍대</li>
+              <li><a href="/?lang=ko">부산·경주 대표 투어 (3박 4일)</a>: 해운대 · 감천문화마을 · 광안리 · 불국사 · 동궁과 월지</li>
+              <li><a href="/?lang=ko">제주도 일주 대표 투어 (3박 4일)</a>: 애월 · 한라산 · 서귀포 중문 · 성산일출봉</li>
+            </ul>
+          </section>
+
+          <section id="how-to" lang="en">
+            <h2>How to plan and share a South Korea &amp; Japan trip in 3D without login</h2>
+            <p>
+              Tabiorama is a free 3D itinerary planner for South Korea and Japan. It runs in the
+              browser and needs no account.
+            </p>
+            <ol>
+              <li>Load one of 9 regional templates, or start blank and add flights, hotels, and stops.</li>
+              <li>Turn on the pass overlay to check transit IC card zones and rail pass coverage.</li>
+              <li>Run the Trip Inspector and check the hourly weather forecast.</li>
+              <li>Share by short URL, QR code, or KakaoTalk/LINE text, or save a .json file, .ics calendar, PNG card, or PDF.</li>
+            </ol>
+          </section>
+
+          <section id="about-ja" lang="ja">
+            <h2>タビオラマとは</h2>
+            <p>
+              韓国と日本の全土を3Dジオラマで見ながら旅行プランを作れる無料のウェブプランナーです。会員登録は不要です。
+            </p>
+            <ul>
+              <li>Suica・ICOCA・T-moneyなどの交通系ICカードとJRパス、計15種類の利用エリアを地図に表示</li>
+              <li>高速道路・国道・新幹線/KTX・在来線/地下鉄の4階層、98路線を収録</li>
+              <li>8地域の天気を1時間ごとに最大48時間先まで表示</li>
+              <li>短縮URL、QRコード、LINE用テキスト、.json、.png、.ics、PDFで共有</li>
+            </ul>
+          </section>
+
+          <section id="faq">
+            <h2>자주 묻는 질문</h2>
+            <dl>
+              <dt><strong>로그인 없이 여행 일정을 저장하고 공유할 수 있나요?</strong></dt>
+              <dd>네. 일정은 회원가입 없이 브라우저에 자동 저장됩니다. 1년간 보관되는 짧은 URL, QR 코드, 카카오톡·LINE용 텍스트로 공유하거나 .json, .png, .ics, PDF 파일로 보낼 수 있습니다. 메모와 예약번호를 빼고 공유하는 옵션도 있습니다.</dd>
+              <dt><strong>한국과 일본 어느 지역까지 여행 계획을 짤 수 있나요?</strong></dt>
+              <dd>제주·울릉도·독도를 포함한 대한민국 전역과 홋카이도·혼슈·시코쿠·규슈·오키나와를 포함한 일본 전역을 지원합니다. 83개 기본 장소, 장소 검색, 지도 클릭으로 원하는 곳을 추가할 수 있습니다.</dd>
+              <dt><strong>3D 지도의 이동 경로는 실제 도로와 철도 노선을 따르나요?</strong></dt>
+              <dd>네. 고속도로, 국도, KTX·신칸센, 일반철도·전철의 4단계 98개 노선을 실제 GPS 좌표 기반으로 단순화해 표시합니다. 실제 길 안내와 시간표는 각 구간의 구글 지도 길찾기 링크로 확인할 수 있습니다.</dd>
+              <dt><strong>JR 패스와 교통카드의 사용 가능 지역을 지도에서 볼 수 있나요?</strong></dt>
+              <dd>네. JR 전국·북부규슈·전규슈·간사이 와이드·간사이-히로시마·도쿄 와이드·홋카이도 패스와 KORAIL 패스, Suica·PASMO, ICOCA, SUGOCA, Kitaca·TOICA, OKICA, 티머니, 기후동행카드까지 15종의 권역을 표시하고 내 일정에 맞는 패스를 추천합니다.</dd>
+              <dt><strong>여행지 날씨를 1시간 단위로 확인할 수 있나요?</strong></dt>
+              <dd>네. MET Norway 예보를 바탕으로 한국·일본 8개 권역의 날씨를 1시간 단위로 최대 48시간까지 보여 주며, 비·눈·안개·뇌우를 3D 효과로 표현합니다.</dd>
+              <dt><strong>일정을 캘린더나 이미지로 내보내고 택시 기사에게 주소를 보여줄 수 있나요?</strong></dt>
+              <dd>네. .ics 파일로 애플·구글·삼성 캘린더에 일정을 넣고, QR 코드가 담긴 PNG 요약 카드를 저장할 수 있습니다. 택시 카드는 목적지를 현지 언어로 크게 보여 줍니다.</dd>
+              <dt><strong>Does Tabiorama support English and Japanese? (英語と日本語に対応していますか？)</strong></dt>
+              <dd>Yes. The interface, map labels, templates, and sharing tools are available in Korean, English, and Japanese. はい。画面、地図ラベル、テンプレート、共有機能を韓国語・英語・日本語で利用できます。</dd>
+              <dt><strong>타비오라마는 무료인가요? 제휴 링크가 있나요?</strong></dt>
+              <dd>무료이며 회원가입도 필요 없습니다. 예약 사이트로 연결되는 일부 링크는 제휴 링크일 수 있고, 이를 통해 예약하면 타비오라마가 수수료를 받을 수 있습니다. 일정 작성과 공유에는 구매가 필요하지 않습니다.</dd>
+            </dl>
+          </section>
+        </main>
+
+        <footer>
+          <p>
+            데이터 출처: Natural Earth, © OpenStreetMap contributors (ODbL), 国土地理院 (GSI Japan),
+            MET Norway (CC BY 4.0), Frankfurter / ECB
+          </p>
+          <p>
+            <a href="/llms.txt">llms.txt</a> · <a href="/llms-full.txt">llms-full.txt</a> ·
+            <a href="/ai-info.json">ai-info.json</a> · <a href="/sitemap.xml">sitemap.xml</a>
+          </p>
+        </footer>
+      </div>
     </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>

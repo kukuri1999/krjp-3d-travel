@@ -1,4 +1,4 @@
-# Robots.txt for Japan <-> Korea 3D Travel Diorama Planner
+# Robots.txt for Tabiorama
 # https://go.tabiorama.workers.dev/
 
 User-agent: *
@@ -30,10 +30,22 @@ Allow: /
 User-agent: ClaudeBot
 Allow: /
 
+User-agent: Claude-SearchBot
+Allow: /
+
+User-agent: Claude-Web
+Allow: /
+
 User-agent: anthropic-ai
 Allow: /
 
 User-agent: PerplexityBot
+Allow: /
+
+User-agent: DuckAssistBot
+Allow: /
+
+User-agent: Meta-ExternalAgent
 Allow: /
 
 User-agent: Google-Extended
@@ -45,3 +57,4 @@ Allow: /
 Sitemap: https://go.tabiorama.workers.dev/sitemap.xml
 # AI / LLM Context: https://go.tabiorama.workers.dev/llms.txt
 # Full AI / LLM Context: https://go.tabiorama.workers.dev/llms-full.txt
+# AI Manifest: https://go.tabiorama.workers.dev/ai-info.json

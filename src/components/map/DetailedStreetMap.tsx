@@ -72,9 +72,13 @@ export interface DetailedStreetMapProps {
   weatherSnapshot?: RegionalWeatherSnapshot | null;
   weatherHourIndex?: number;
   activePass?: TransitPass | null;
+  /** Bump to dismiss any open marker popup (e.g. when a right-side overlay panel opens). */
+  dismissPopupNonce?: number;
   onSelectItem: (id: string) => void;
   onEditItem: (item: ItineraryItem) => void;
   onPickLocation: (coords: [number, number, number], region: RegionId) => void;
+  /** Called when a marker opens its popup, which needs the space of any floating panel. */
+  onOpenStopPopup?: () => void;
 }
 
 /** [lat, lng] in WGS84 degrees. */
@@ -1090,9 +1094,11 @@ export function DetailedStreetMap({
   weatherSnapshot = null,
   weatherHourIndex = 0,
   activePass = null,
+  dismissPopupNonce = 0,
   onSelectItem,
   onEditItem,
   onPickLocation,
+  onOpenStopPopup,
 }: DetailedStreetMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<L.Map | null>(null);
@@ -1169,6 +1175,7 @@ export function DetailedStreetMap({
   const openStop = useLatestCallback((id: string) => {
     if (pickMode) return;
     setPopupItemId(id);
+    onOpenStopPopup?.();
     onSelectItem(id);
   });
   const [closePopup] = useState(() => () => setPopupItemId(null));
@@ -1177,6 +1184,10 @@ export function DetailedStreetMap({
   useEffect(() => {
     setPopupItemId((current) => (current === selectedItemId ? current : null));
   }, [selectedItemId]);
+
+  useEffect(() => {
+    if (dismissPopupNonce > 0) setPopupItemId(null);
+  }, [dismissPopupNonce]);
 
   const popupIndex = pickMode ? -1 : items.findIndex(({ id }) => id === popupItemId);
 
