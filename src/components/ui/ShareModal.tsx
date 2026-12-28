@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ChangeEvent, DragEvent, ReactNode } from 'react';
 import {
   CalendarDays,
   CalendarPlus,
@@ -7,12 +7,17 @@ import {
   Copy,
   Download,
   Eye,
+  FileJson,
+  FolderDown,
   Image as ImageIcon,
   Info,
+  Link2,
   LoaderCircle,
   MapPin,
   MessageSquareText,
+  Printer,
   Share2,
+  Upload,
   X,
 } from 'lucide-react';
 import QRCode from 'qrcode';
@@ -22,9 +27,13 @@ import type { Locale, TripData } from '../../types/trip';
 import { buildShareUrl, copyToClipboard, createShortShareUrl } from '../../utils/shareUrl';
 import type { ShortShareResult } from '../../utils/shareUrl';
 import {
+  buildTripJsonFile,
+  canNativeShareFile,
   downloadTripIcs,
+  downloadTripJsonFile,
   downloadTripShareCardPng,
   formatTripAsText,
+  shareTripJsonFile,
 } from '../../utils/tripExport';
 
 export interface ShareModalProps {
@@ -32,6 +41,8 @@ export interface ShareModalProps {
   trip: TripData;
   onClose: () => void;
   onCopied: () => void;
+  onImportJson?: (file: File) => void;
+  onOpenPrint?: () => void;
 }
 
 export interface IncomingShareModalProps {
@@ -44,23 +55,19 @@ export interface IncomingShareModalProps {
   onKeepMine: () => void;
 }
 
+type ShareTab = 'url' | 'file';
+
 /** A QR code holds 2,953 bytes at most. */
 const MAX_QR_LENGTH = 2800;
 const QR_MARGIN = 1;
 /** Smallest size of the QR code on screen, in CSS pixels. */
 const QR_MIN_SIZE = 184;
 
-const COMPACT_DESC: Record<Locale, string> = {
-  ko: '일정과 이동 경로만 담은 링크예요. 메모, 숙소 주소, 예약번호와 아직 체크하지 않은 기본 준비물은 빠져요.',
-  en: 'Shares only your itinerary and routes. Personal memos, hotel addresses, confirmation codes, and unchecked default packing items are omitted.',
-  ja: '予定と移動ルートだけを入れたリンクです。メモ、宿の住所、予約番号、まだチェックしていない標準の持ち物は含まれません。',
-};
 const COMPACT_PRIVACY_NOTE: Record<Locale, string> = {
   ko: '로그인 없이 일정이 링크 안에 그대로 담겨요. 메모, 숙소 주소, 예약번호는 빠지지만, 링크를 가진 사람은 날짜, 장소, 비용을 볼 수 있어요.',
   en: 'Your itinerary is encoded inside the link with no login. Memos, addresses, and booking codes are excluded, but anyone with the link can see dates, places, and budgets.',
   ja: 'ログイン不要で、プランはリンクの中にそのまま入ります。メモ、宿の住所、予約番号は含まれませんが、リンクを持つ人は日付、場所、費用を見られます。',
 };
-/** Unlike the long link, the short one only works because the trip is stored on the server. */
 const SHORT_PRIVACY_NOTE: Record<Locale, string> = {
   ko: '축약 URL을 만들기 위해 일정이 서버에 1년간 보관돼요. 링크를 가진 사람은 메모, 주소, 예약번호까지 볼 수 있으니, 공개하고 싶지 않다면 위의 제외 옵션을 켜 주세요.',
   en: 'To create a short URL, your plan is stored on our server for 1 year. Anyone with the link can view memos, addresses, and booking codes—enable the exclusion toggle above to hide them.',
@@ -100,21 +107,27 @@ const KEEP_MINE: Record<Locale, string> = {
 
 const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500';
-const SOLID_BUTTON = `flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white shadow-sm transition-colors ${FOCUS_RING}`;
+const SOLID_BUTTON = `flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white shadow-sm transition-colors ${FOCUS_RING}`;
 const PRIMARY_BUTTON = `${SOLID_BUTTON} bg-rose-600 hover:bg-rose-700`;
 const SUCCESS_BUTTON = `${SOLID_BUTTON} bg-emerald-700 hover:bg-emerald-800`;
 const SECONDARY_BUTTON = `flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 ${FOCUS_RING}`;
 
-/** Shows a link to the trip: a short one where the server can store it, else one that holds it. */
+/** Unified Itinerary Sharing Hub: Quick URL Share + Share as File (.json, .png, .ics, PDF). */
 export function ShareModal({ isOpen, ...props }: ShareModalProps) {
   return isOpen ? <ShareDialog {...props} /> : null;
 }
 
-function ShareDialog({ trip, onClose, onCopied }: Omit<ShareModalProps, 'isOpen'>) {
+function ShareDialog({
+  trip,
+  onClose,
+  onCopied,
+  onImportJson,
+  onOpenPrint,
+}: Omit<ShareModalProps, 'isOpen'>) {
   const { locale, t } = useLocale();
+  const [tab, setTab] = useState<ShareTab>('url');
   const [omitMemos, setOmitMemos] = useState(false);
   const fallbackUrl = useMemo(() => buildShareUrl(trip, { omitMemos }), [trip, omitMemos]);
-  /** The finished request, along with the long link it was made for. */
   const [created, setCreated] = useState<{ fallbackUrl: string; result: ShortShareResult } | null>(
     null,
   );
@@ -122,15 +135,25 @@ function ShareDialog({ trip, onClose, onCopied }: Omit<ShareModalProps, 'isOpen'
   const isCreatingShort = result === null;
   const isShort = result?.isShort ?? false;
   const url = result?.url ?? fallbackUrl;
-  /** Belongs to one link. Whatever was copied before is not the link shown now. */
+
   const [copyAttempt, setCopyAttempt] = useState<{ url: string; succeeded: boolean } | null>(null);
   const [textCopied, setTextCopied] = useState(false);
-  const [icsDone, setIcsDone] = useState(false);
+  const [jsonSaved, setJsonSaved] = useState(false);
+  const [icsSaved, setIcsSaved] = useState(false);
+  const [cardSaved, setCardSaved] = useState(false);
   const [isMakingCard, setIsMakingCard] = useState(false);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+
   const lastCopy = copyAttempt?.url === url ? copyAttempt : null;
   const copied = lastCopy?.succeeded === true;
   const urlRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   const canWebShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  const canShareJsonFile = useMemo(
+    () => canNativeShareFile(buildTripJsonFile(trip, { omitMemos })),
+    [trip, omitMemos],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -141,7 +164,7 @@ function ShareDialog({ trip, onClose, onCopied }: Omit<ShareModalProps, 'isOpen'
     return () => controller.abort();
   }, [trip, omitMemos, fallbackUrl]);
 
-  const handleCopy = async () => {
+  const handleCopyUrl = async () => {
     const succeeded = await copyToClipboard(url);
     setCopyAttempt({ url, succeeded });
     if (succeeded) onCopied();
@@ -158,22 +181,7 @@ function ShareDialog({ trip, onClose, onCopied }: Omit<ShareModalProps, 'isOpen'
     }
   };
 
-  const handleDownloadIcs = () => {
-    downloadTripIcs(trip, locale, url, { omitMemos });
-    setIcsDone(true);
-    setTimeout(() => setIcsDone(false), 2500);
-  };
-
-  const handleDownloadPngCard = async () => {
-    setIsMakingCard(true);
-    try {
-      await downloadTripShareCardPng(trip, locale, url);
-    } finally {
-      setIsMakingCard(false);
-    }
-  };
-
-  const handleNativeShare = async () => {
+  const handleNativeUrlShare = async () => {
     if (!canWebShare) return;
     try {
       await navigator.share({
@@ -182,11 +190,59 @@ function ShareDialog({ trip, onClose, onCopied }: Omit<ShareModalProps, 'isOpen'
         url,
       });
     } catch {
-      // User dismissed share sheet.
+      // User dismissed OS share sheet.
     }
   };
 
-  // While the short link is being made, the trip is already on its way to the server.
+  const handleSaveJson = () => {
+    downloadTripJsonFile(trip, { omitMemos });
+    setJsonSaved(true);
+    setTimeout(() => setJsonSaved(false), 2500);
+  };
+
+  const handleNativeFileShare = async () => {
+    const outcome = await shareTripJsonFile(trip, { omitMemos });
+    if (outcome === 'shared' || outcome === 'downloaded') {
+      setJsonSaved(true);
+      setTimeout(() => setJsonSaved(false), 2500);
+    }
+  };
+
+  const handleDownloadIcs = () => {
+    downloadTripIcs(trip, locale, url, { omitMemos });
+    setIcsSaved(true);
+    setTimeout(() => setIcsSaved(false), 2500);
+  };
+
+  const handleDownloadPngCard = async () => {
+    setIsMakingCard(true);
+    try {
+      await downloadTripShareCardPng(trip, locale, url);
+      setCardSaved(true);
+      setTimeout(() => setCardSaved(false), 2500);
+    } finally {
+      setIsMakingCard(false);
+    }
+  };
+
+  const handlePickedFile = (file: File | undefined) => {
+    if (!file || !onImportJson) return;
+    onImportJson(file);
+    onClose();
+  };
+
+  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    handlePickedFile(file);
+  };
+
+  const handleDropFile = (event: DragEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    setIsDraggingFile(false);
+    handlePickedFile(event.dataTransfer.files?.[0]);
+  };
+
   const privacyNote =
     isShort || isCreatingShort
       ? (omitMemos ? SHORT_COMPACT_PRIVACY_NOTE : SHORT_PRIVACY_NOTE)[locale]
@@ -195,20 +251,51 @@ function ShareDialog({ trip, onClose, onCopied }: Omit<ShareModalProps, 'isOpen'
         : t('share.noLoginNote');
 
   return (
-    <ModalShell title={t('share.title')} closeOnBackdrop onDismiss={onClose}>
-      <p className="text-sm leading-relaxed break-keep text-slate-600">
-        {omitMemos ? COMPACT_DESC[locale] : t('share.desc')}
-      </p>
+    <ModalShell title={t('share.title')} icon="📤" closeOnBackdrop onDismiss={onClose}>
+      <p className="text-sm leading-relaxed break-keep text-slate-600">{t('share.desc')}</p>
 
-      <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-        <p className="font-bold break-keep text-slate-900">{trip.title}</p>
-        <p className="mt-1.5 w-fit rounded-md bg-rose-50 px-2 py-0.5 text-xs font-bold text-rose-700 tabular-nums">
-          {t('share.stats', {
-            days: trip.dayCount,
-            items: trip.items.length,
-            length: url.length.toLocaleString(),
-          })}
+      {/* Trip summary banner */}
+      <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5">
+        <p className="min-w-0 truncate font-bold text-slate-900">{trip.title}</p>
+        <p className="shrink-0 rounded-md bg-rose-50 px-2 py-0.5 text-xs font-bold text-rose-700 tabular-nums">
+          {t('library.stopCount', { days: trip.dayCount, items: trip.items.length })}
         </p>
+      </div>
+
+      {/* Mode switcher: Quick URL Share vs Share as File */}
+      <div
+        role="tablist"
+        aria-label={t('share.title')}
+        className="grid grid-cols-2 gap-1 rounded-2xl bg-slate-200/70 p-1"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'url'}
+          onClick={() => setTab('url')}
+          className={`flex min-h-10 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-extrabold whitespace-nowrap transition-colors sm:text-sm ${FOCUS_RING} ${
+            tab === 'url'
+              ? 'bg-white text-rose-700 shadow-sm'
+              : 'text-slate-600 hover:bg-white/50 hover:text-slate-900'
+          }`}
+        >
+          <Link2 className="size-4 shrink-0" aria-hidden />
+          {t('share.tabUrl')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'file'}
+          onClick={() => setTab('file')}
+          className={`flex min-h-10 items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-extrabold whitespace-nowrap transition-colors sm:text-sm ${FOCUS_RING} ${
+            tab === 'file'
+              ? 'bg-white text-sky-800 shadow-sm'
+              : 'text-slate-600 hover:bg-white/50 hover:text-slate-900'
+          }`}
+        >
+          <FolderDown className="size-4 shrink-0" aria-hidden />
+          {t('share.tabFile')}
+        </button>
       </div>
 
       {trip.items.length === 0 && (
@@ -217,145 +304,282 @@ function ShareDialog({ trip, onClose, onCopied }: Omit<ShareModalProps, 'isOpen'
         </p>
       )}
 
-      <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold break-keep text-slate-800 transition-colors hover:border-slate-300 hover:bg-slate-50">
+      {/* Privacy toggle (applies to URL, chat text, .json file, and .ics) */}
+      <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold break-keep text-slate-800 transition-colors hover:border-slate-300 hover:bg-slate-50 sm:text-sm">
         <input
           type="checkbox"
           checked={omitMemos}
           onChange={(event) => setOmitMemos(event.target.checked)}
-          className={`size-5 shrink-0 cursor-pointer accent-rose-600 ${FOCUS_RING}`}
+          className={`size-4.5 shrink-0 cursor-pointer accent-rose-600 ${FOCUS_RING}`}
         />
         <span>
           <span aria-hidden>🔒</span> {t('share.compactToggle')}
         </span>
       </label>
 
-      <div className="space-y-2">
-        <div role="status" className="text-xs font-bold empty:hidden">
-          {isCreatingShort && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-slate-600">
-              <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
-              {t('share.creatingShort')}
-            </span>
-          )}
-          {isShort && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-emerald-800">
-              <span aria-hidden>⚡</span> {t('share.shortBadge')}
-            </span>
-          )}
-        </div>
-        <input
-          ref={urlRef}
-          type="text"
-          readOnly
-          value={url}
-          onFocus={(event) => event.target.select()}
-          aria-label={t('toolbar.share')}
-          className={`h-11 w-full truncate rounded-xl border border-slate-300 bg-white px-3 font-mono text-xs text-slate-700 ${FOCUS_RING}`}
-        />
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={handleCopy}
-            className={copied ? SUCCESS_BUTTON : PRIMARY_BUTTON}
-          >
-            {!copied && <Copy className="size-4" aria-hidden />}
-            <span aria-live="polite">{copied ? COPIED[locale] : t('share.copy')}</span>
-          </button>
-          {canWebShare && (
+      {tab === 'url' ? (
+        <div role="tabpanel" className="space-y-3.5">
+          <div className="space-y-2">
+            <div role="status" className="flex flex-wrap items-center gap-2 text-xs font-bold empty:hidden">
+              {isCreatingShort && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-slate-600">
+                  <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
+                  {t('share.creatingShort')}
+                </span>
+              )}
+              {isShort && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-emerald-800">
+                  <span aria-hidden>⚡</span> {t('share.shortBadge')}
+                </span>
+              )}
+              <span className="ml-auto text-[11px] font-semibold text-slate-500 tabular-nums">
+                {url.length.toLocaleString()} chars
+              </span>
+            </div>
+
+            <input
+              ref={urlRef}
+              type="text"
+              readOnly
+              value={url}
+              onFocus={(event) => event.target.select()}
+              aria-label={t('toolbar.share')}
+              className={`h-11 w-full truncate rounded-xl border border-slate-300 bg-white px-3 font-mono text-xs text-slate-700 ${FOCUS_RING}`}
+            />
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={handleCopyUrl}
+                className={copied ? SUCCESS_BUTTON : PRIMARY_BUTTON}
+              >
+                {!copied && <Copy className="size-4" aria-hidden />}
+                <span aria-live="polite">{copied ? COPIED[locale] : t('share.copy')}</span>
+              </button>
+              {canWebShare && (
+                <button
+                  type="button"
+                  onClick={handleNativeUrlShare}
+                  aria-label={t('share.nativeShare')}
+                  title={t('share.nativeShare')}
+                  className={`flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-bold text-slate-800 transition-colors hover:bg-slate-50 ${FOCUS_RING}`}
+                >
+                  <Share2 className="size-4 text-sky-700" aria-hidden />
+                </button>
+              )}
+            </div>
+
             <button
               type="button"
-              onClick={handleNativeShare}
-              aria-label={t('share.nativeShare')}
-              title={t('share.nativeShare')}
-              className={`flex min-h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-bold text-slate-800 transition-colors hover:bg-slate-50 ${FOCUS_RING}`}
+              onClick={handleCopyMessengerText}
+              className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 text-sm font-bold transition-colors ${FOCUS_RING} ${
+                textCopied
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                  : 'border-amber-200 bg-amber-50/80 text-amber-950 hover:border-amber-300 hover:bg-amber-100/70'
+              }`}
             >
-              <Share2 className="size-4 text-sky-700" aria-hidden />
+              {textCopied ? (
+                <Check className="size-4 text-emerald-600" aria-hidden />
+              ) : (
+                <MessageSquareText className="size-4 text-amber-600" aria-hidden />
+              )}
+              <span>{textCopied ? COPIED[locale] : t('share.copyText')}</span>
             </button>
-          )}
-        </div>
-        {lastCopy?.succeeded === false && (
-          <p role="alert" className="text-xs font-medium break-keep text-rose-700">
-            {t('share.copyFailed')}
-          </p>
-        )}
-      </div>
 
-      {/* Multi-channel sharing & export hub */}
-      <div className="space-y-2 rounded-2xl border border-slate-200/90 bg-slate-50/80 p-3">
-        <p className="text-xs font-extrabold text-slate-800">
-          <span aria-hidden>🚀</span> {t('share.hubTitle')}
-        </p>
-        <div className="grid grid-cols-3 gap-1.5">
-          <button
-            type="button"
-            onClick={handleCopyMessengerText}
-            className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-2 text-center text-[11px] leading-tight font-bold break-keep transition-colors ${FOCUS_RING} ${
-              textCopied
-                ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                : 'border-slate-200 bg-white text-slate-800 hover:border-sky-300 hover:bg-sky-50/60'
-            }`}
-          >
-            {textCopied ? (
-              <Check className="size-4 text-emerald-600" aria-hidden />
-            ) : (
-              <MessageSquareText className="size-4 text-amber-600" aria-hidden />
+            {lastCopy?.succeeded === false && (
+              <p role="alert" className="text-xs font-medium break-keep text-rose-700">
+                {t('share.copyFailed')}
+              </p>
             )}
-            <span>{textCopied ? COPIED[locale] : t('share.copyText')}</span>
-          </button>
-          <button
-            type="button"
+          </div>
+
+          {isCreatingShort ? (
+            <QrFigure size={QR_MIN_SIZE}>
+              <LoaderCircle className="size-6 animate-spin text-slate-400" aria-hidden />
+            </QrFigure>
+          ) : url.length <= MAX_QR_LENGTH ? (
+            <ShareQrCode url={url} />
+          ) : (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed font-medium break-keep text-amber-900">
+              {omitMemos ? QR_TOO_MANY_STOPS[locale] : t('share.qrTooLong')}
+            </p>
+          )}
+
+          <p className="flex gap-2 text-xs leading-relaxed break-keep text-slate-600">
+            <Info className="mt-0.5 size-4 shrink-0 text-sky-600" aria-hidden />
+            {privacyNote}
+          </p>
+        </div>
+      ) : (
+        <div role="tabpanel" className="space-y-2.5">
+          {/* 1. Tabiorama JSON Trip File (Export + Direct Import) */}
+          <div className="space-y-2.5 rounded-2xl border border-sky-200 bg-sky-50/50 p-3.5">
+            <div className="flex items-start gap-2.5">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-sky-700 text-white shadow-xs">
+                <FileJson className="size-4.5" aria-hidden />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-extrabold text-slate-900">{t('share.fileJsonTitle')}</p>
+                <p className="mt-0.5 text-xs leading-relaxed break-keep text-slate-600">
+                  {t('share.fileJsonDesc')}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={handleSaveJson}
+                className={`flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold text-white shadow-xs transition-colors ${FOCUS_RING} ${
+                  jsonSaved ? 'bg-emerald-700 hover:bg-emerald-800' : 'bg-sky-700 hover:bg-sky-800'
+                }`}
+              >
+                {jsonSaved ? (
+                  <Check className="size-4" aria-hidden />
+                ) : (
+                  <Download className="size-4" aria-hidden />
+                )}
+                {jsonSaved ? t('share.downloaded') : t('share.fileJsonSave')}
+              </button>
+              {canShareJsonFile && (
+                <button
+                  type="button"
+                  onClick={handleNativeFileShare}
+                  className={`flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-sky-300 bg-white px-3 text-xs font-bold text-sky-900 transition-colors hover:bg-sky-100/70 ${FOCUS_RING}`}
+                >
+                  <Share2 className="size-3.5" aria-hidden />
+                  {t('share.fileJsonNative')}
+                </button>
+              )}
+            </div>
+
+            {onImportJson && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  onDragOver={(event) => {
+                    event.preventDefault();
+                    setIsDraggingFile(true);
+                  }}
+                  onDragLeave={() => setIsDraggingFile(false)}
+                  onDrop={handleDropFile}
+                  className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed px-3 py-2 text-xs font-bold transition-colors ${FOCUS_RING} ${
+                    isDraggingFile
+                      ? 'border-sky-600 bg-sky-100 text-sky-950'
+                      : 'border-slate-300 bg-white/90 text-slate-700 hover:border-sky-400 hover:bg-white'
+                  }`}
+                >
+                  <Upload className="size-4 text-sky-700" aria-hidden />
+                  {t('share.fileImportPrompt')}
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+              </>
+            )}
+          </div>
+
+          {/* 2. Summary Card PNG */}
+          <FileActionCard
+            icon={<ImageIcon className="size-4.5" aria-hidden />}
+            iconBg="bg-rose-600"
+            title={t('share.fileCardTitle')}
+            desc={t('share.fileCardDesc')}
+            buttonLabel={cardSaved ? t('share.downloaded') : t('share.fileCardSave')}
+            done={cardSaved}
+            loading={isMakingCard}
+            onClick={handleDownloadPngCard}
+          />
+
+          {/* 3. Calendar .ics */}
+          <FileActionCard
+            icon={<CalendarPlus className="size-4.5" aria-hidden />}
+            iconBg="bg-emerald-600"
+            title={t('share.fileIcsTitle')}
+            desc={t('share.fileIcsDesc')}
+            buttonLabel={icsSaved ? t('share.downloaded') : t('share.fileIcsSave')}
+            done={icsSaved}
             disabled={trip.items.length === 0}
             onClick={handleDownloadIcs}
-            className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-2 text-center text-[11px] leading-tight font-bold break-keep transition-colors disabled:opacity-45 ${FOCUS_RING} ${
-              icsDone
-                ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                : 'border-slate-200 bg-white text-slate-800 hover:border-sky-300 hover:bg-sky-50/60'
-            }`}
-          >
-            {icsDone ? (
-              <Check className="size-4 text-emerald-600" aria-hidden />
-            ) : (
-              <CalendarPlus className="size-4 text-sky-600" aria-hidden />
-            )}
-            <span>{icsDone ? t('share.downloaded') : t('share.exportIcs')}</span>
-          </button>
-          <button
-            type="button"
-            disabled={isMakingCard}
-            onClick={handleDownloadPngCard}
-            className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-1.5 py-2 text-center text-[11px] leading-tight font-bold break-keep text-slate-800 transition-colors hover:border-rose-300 hover:bg-rose-50/60 disabled:opacity-50 ${FOCUS_RING}`}
-          >
-            {isMakingCard ? (
-              <LoaderCircle className="size-4 animate-spin text-rose-600" aria-hidden />
-            ) : (
-              <ImageIcon className="size-4 text-rose-600" aria-hidden />
-            )}
-            <span>{t('share.exportCard')}</span>
-          </button>
+          />
+
+          {/* 4. Printable PDF Booklet */}
+          {onOpenPrint && (
+            <FileActionCard
+              icon={<Printer className="size-4.5" aria-hidden />}
+              iconBg="bg-slate-800"
+              title={t('share.filePdfTitle')}
+              desc={t('share.filePdfDesc')}
+              buttonLabel={t('share.filePdfOpen')}
+              onClick={() => {
+                onClose();
+                onOpenPrint();
+              }}
+            />
+          )}
         </div>
-        <p className="text-[11px] leading-relaxed break-keep text-slate-500">
-          {t('share.hubHint')}
-        </p>
-      </div>
-
-      {isCreatingShort ? (
-        // The code for the long link would be replaced in a moment, or might not fit at all.
-        <QrFigure size={QR_MIN_SIZE}>
-          <LoaderCircle className="size-6 animate-spin text-slate-400" aria-hidden />
-        </QrFigure>
-      ) : url.length <= MAX_QR_LENGTH ? (
-        <ShareQrCode url={url} />
-      ) : (
-        <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed font-medium break-keep text-amber-900">
-          {omitMemos ? QR_TOO_MANY_STOPS[locale] : t('share.qrTooLong')}
-        </p>
       )}
-
-      <p className="flex gap-2 text-xs leading-relaxed break-keep text-slate-600">
-        <Info className="mt-0.5 size-4 shrink-0 text-sky-600" aria-hidden />
-        {privacyNote}
-      </p>
     </ModalShell>
+  );
+}
+
+function FileActionCard({
+  icon,
+  iconBg,
+  title,
+  desc,
+  buttonLabel,
+  done = false,
+  loading = false,
+  disabled = false,
+  onClick,
+}: {
+  icon: ReactNode;
+  iconBg: string;
+  title: string;
+  desc: string;
+  buttonLabel: string;
+  done?: boolean;
+  loading?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3">
+      <span
+        className={`grid size-9 shrink-0 place-items-center rounded-xl text-white shadow-xs ${iconBg}`}
+      >
+        {icon}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-extrabold text-slate-900">{title}</p>
+        <p className="mt-0.5 text-[11px] leading-snug break-keep text-slate-600">{desc}</p>
+      </div>
+      <button
+        type="button"
+        disabled={disabled || loading}
+        onClick={onClick}
+        className={`flex min-h-9 shrink-0 items-center gap-1 rounded-xl border px-3 text-xs font-bold whitespace-nowrap transition-colors disabled:opacity-45 ${FOCUS_RING} ${
+          done
+            ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+            : 'border-slate-300 bg-slate-50 text-slate-800 hover:border-slate-400 hover:bg-slate-100'
+        }`}
+      >
+        {loading ? (
+          <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
+        ) : done ? (
+          <Check className="size-3.5 text-emerald-600" aria-hidden />
+        ) : (
+          <Download className="size-3.5" aria-hidden />
+        )}
+        {buttonLabel}
+      </button>
+    </div>
   );
 }
 
@@ -374,7 +598,6 @@ function ShareQrCode({ url }: { url: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    // Twice the size on screen keeps it sharp on high-density displays.
     QRCode.toDataURL(url, { width: size * 2, margin: QR_MARGIN, errorCorrectionLevel: 'L' }).then(
       (src) => {
         if (!cancelled) setImage({ url, src });
@@ -388,7 +611,6 @@ function ShareQrCode({ url }: { url: string }) {
 
   return (
     <QrFigure size={size}>
-      {/* Until the new code is drawn, the old one would open the wrong link. */}
       {image?.url === url && (
         <img src={image.src} alt={t('share.qrTitle')} className="size-full" />
       )}
@@ -422,7 +644,7 @@ export function IncomingShareModal({
   const { title, subtitle, dayCount, items } = sharedTrip;
 
   return (
-    <ModalShell title={t('share.incomingTitle')} onDismiss={onKeepMine}>
+    <ModalShell title={t('share.incomingTitle')} icon="🔗" onDismiss={onKeepMine}>
       <div className="rounded-2xl border border-sky-200 bg-linear-to-br from-sky-50 to-rose-50 px-4 py-3">
         <p className="text-base font-extrabold break-keep text-slate-900">{title}</p>
         {subtitle && <p className="mt-0.5 text-sm break-keep text-slate-600">{subtitle}</p>}
@@ -466,11 +688,13 @@ export function IncomingShareModal({
 
 function ModalShell({
   title,
+  icon = '📤',
   closeOnBackdrop = false,
   onDismiss,
   children,
 }: {
   title: string;
+  icon?: string;
   closeOnBackdrop?: boolean;
   onDismiss: () => void;
   children: ReactNode;
@@ -483,15 +707,12 @@ function ModalShell({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    // Escape closes the dialog natively. StrictMode's effect replay also ends up here, but then the
-    // dialog is open again.
     const handleClose = () => {
       if (!dialog.open) dismiss();
     };
     dialog.addEventListener('close', handleClose);
     dialog.showModal();
     return () => {
-      // Removed first, so that choosing a button does not count as dismissing the dialog too.
       dialog.removeEventListener('close', handleClose);
       dialog.close();
     };
@@ -506,13 +727,13 @@ function ModalShell({
       }}
       className="fixed inset-0 z-50 m-0 h-dvh max-h-none w-full max-w-none place-items-center bg-slate-900/35 p-3 backdrop-blur-sm backdrop:bg-transparent open:grid sm:p-6"
     >
-      <div className="flex max-h-full min-h-0 w-full max-w-md flex-col overflow-hidden rounded-3xl border border-white/70 bg-white/95 text-slate-700 shadow-2xl">
+      <div className="flex max-h-full min-h-0 w-full max-w-md flex-col overflow-hidden rounded-3xl border border-white/70 bg-white/96 text-slate-700 shadow-2xl">
         <header className="flex items-center justify-between gap-2 border-b border-slate-200/80 py-3 pr-3 pl-5">
           <h2
             id={headingId}
             className="text-lg font-extrabold tracking-tight break-keep text-slate-900"
           >
-            <span aria-hidden>🔗</span> {title}
+            <span aria-hidden>{icon}</span> {title}
           </h2>
           <button
             type="button"
@@ -524,7 +745,7 @@ function ModalShell({
             <X className="size-5" aria-hidden />
           </button>
         </header>
-        <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-5">{children}</div>
+        <div className="min-h-0 space-y-3.5 overflow-y-auto overscroll-contain p-5">{children}</div>
       </div>
     </dialog>
   );

@@ -745,3 +745,79 @@ export async function downloadTripShareCardPng(
   link.click();
   link.remove();
 }
+
+/* -------------------------------------------------------------------------- */
+/* 4. Shareable Tabiorama JSON File (.json) + Native OS File Share             */
+/* -------------------------------------------------------------------------- */
+
+function sanitizeTripForFileShare(trip: TripData, omitMemos: boolean): TripData {
+  if (!omitMemos) return trip;
+  return {
+    ...trip,
+    items: trip.items.map((item) => ({
+      ...item,
+      memo: '',
+      hotelMeta: item.hotelMeta && {
+        ...item.hotelMeta,
+        address: undefined,
+        confirmationCode: undefined,
+      },
+    })),
+  };
+}
+
+/** Builds a clean, shareable Tabiorama `.json` File object (optionally stripped of private memos). */
+export function buildTripJsonFile(trip: TripData, options: ExportOptions = {}): File {
+  const sanitized = sanitizeTripForFileShare(trip, Boolean(options.omitMemos));
+  const json = JSON.stringify(sanitized, null, 2);
+  const fileName = `${slugifyFileName(trip.title)}.tabiorama.json`;
+  return new File([json], fileName, { type: 'application/json' });
+}
+
+export function canNativeShareFile(file: File): boolean {
+  if (typeof navigator === 'undefined' || typeof navigator.canShare !== 'function') return false;
+  try {
+    return navigator.canShare({ files: [file] });
+  } catch {
+    return false;
+  }
+}
+
+export function downloadFileBlob(file: File): void {
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = file.name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Downloads a shareable `.tabiorama.json` file. */
+export function downloadTripJsonFile(trip: TripData, options: ExportOptions = {}): void {
+  downloadFileBlob(buildTripJsonFile(trip, options));
+}
+
+/** Opens the OS file-sharing sheet (e.g., KakaoTalk, LINE, AirDrop) or falls back to download. */
+export async function shareTripJsonFile(
+  trip: TripData,
+  options: ExportOptions = {},
+): Promise<'shared' | 'downloaded' | 'cancelled'> {
+  const file = buildTripJsonFile(trip, options);
+  if (canNativeShareFile(file) && typeof navigator.share === 'function') {
+    try {
+      await navigator.share({
+        title: trip.title,
+        files: [file],
+      });
+      return 'shared';
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        return 'cancelled';
+      }
+    }
+  }
+  downloadFileBlob(file);
+  return 'downloaded';
+}

@@ -9,7 +9,6 @@ import {
   Check,
   CopyPlus,
   GripVertical,
-  Link2,
   MapPin,
   PanelLeftClose,
   Pencil,
@@ -17,6 +16,7 @@ import {
   Printer,
   Redo2,
   Search,
+  Share2,
   ShieldCheck,
   Trash2,
   Undo2,
@@ -397,7 +397,7 @@ function PanelHeader({
           aria-haspopup="dialog"
           className={ICON_BUTTON}
         >
-          <Link2 className="size-4" aria-hidden />
+          <Share2 className="size-4" aria-hidden />
         </button>
         {onClosePanel && (
           <button

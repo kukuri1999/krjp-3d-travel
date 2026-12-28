@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, LayoutTemplate, PanelLeftOpen } from 'lucide-react';
+import { ChevronDown, LayoutTemplate, PanelLeftOpen, Share2 } from 'lucide-react';
 import { CAMERA_PRESETS } from '../../data/presets';
 import type { TransitPass } from '../../data/transitPasses';
 import { localizedLabel, useLocale } from '../../i18n/LocaleContext';
@@ -287,7 +287,7 @@ export function SceneToolbar({
             aria-haspopup="dialog"
             className={GLASS_BUTTON}
           >
-            <span aria-hidden>🔗</span>
+            <Share2 className="size-4 text-sky-700" aria-hidden />
             <span className={actionLabel}>{t('toolbar.share')}</span>
           </button>
           <button

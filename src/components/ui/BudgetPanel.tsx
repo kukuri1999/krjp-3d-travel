@@ -105,9 +105,9 @@ const TEMPLATE_GROUPS: {
 ];
 
 const SHARE_BY_URL: Record<Locale, string> = {
-  ko: 'URL로 일정 공유하기',
-  en: 'Share Trip via URL',
-  ja: 'URLでプランを共有する',
+  ko: '일정 공유하기 (URL · 파일)',
+  en: 'Share Itinerary (URL & Files)',
+  ja: 'プランを共有（URL・ファイル）',
 };
 const PRINT_ITINERARY: Record<Locale, string> = {
   ko: '일정표 인쇄 / PDF',

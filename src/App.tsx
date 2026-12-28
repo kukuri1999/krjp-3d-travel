@@ -1857,6 +1857,8 @@ export default function App() {
             trip={trip}
             onClose={() => setShareModalOpen(false)}
             onCopied={() => showToast(t('share.copied'))}
+            onImportJson={panelHandlers.onImportJson}
+            onOpenPrint={openPrint}
           />
         </LazyView>
       )}
